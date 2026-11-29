@@ -28,9 +28,15 @@ const stages = [
     title: 'In development',
     entries: [
       {
+        title: 'Item Studio',
+        icon: IconFlag,
+        summary: 'Create custom roleplay items using existing Rust items.',
+        detail: 'Our current development priority is finishing Item Studio before completing the community raid systems.',
+      },
+      {
         title: 'Community Raid Bases',
         icon: IconShield,
-        summary: 'Build a base the whole server can raid.',
+        summary: 'Build a base the whole server can raid. Next development priority.',
         detail:
           'Submit your build for feedback and a difficulty rating. The Raid Bases Panel can approve bases into rotation and vote on tier loot tables without staff approval. Players can also choose to risk their raid rewards for RP before starting.',
       },
@@ -73,6 +79,23 @@ const stages = [
         summary: 'Explore more options for player builds.',
         detail:
           'We’re exploring whether a Community Panel could handle requests like oversized items and deployables through RESil.',
+      },
+    ],
+  },
+  {
+    title: 'Shelved concepts',
+    entries: [
+      {
+        title: 'RE Archive & Time Machine',
+        icon: IconFlag,
+        summary: 'Preserve and revisit player creations from past wipes.',
+        detail: 'A future concept for saving bases to RESil, restoring them on the creative server with a code, and exploring historical builds on their original archived maps through on-demand server instances. Shelved with no committed development timeline.',
+      },
+      {
+        title: '3D Building & Electrical Studio',
+        icon: IconFlag,
+        summary: 'Design and simulate vanilla Rust buildings and circuits.',
+        detail: 'A future concept for a browser-based building and electrical simulator with reusable, importable circuit modules. Shelved with no committed development timeline.',
       },
     ],
   },
