@@ -92,6 +92,12 @@ const buildNavLinks = (t: TFunction<['layout', 'common', 'serverSettings']>): Na
       (config.features.metrics.adminOnly ? isAdministrator(user?.role) : true),
   },
   {
+    label: 'Item Studio',
+    icon: <IconFolder size='1rem' />,
+    active: (path) => path === '/dashboard/item-studio',
+    href: '/dashboard/item-studio',
+  },
+  {
     label: 'Raid Center',
     icon: <IconFolder size='1rem' />,
     active: (path) => path === '/dashboard/raids',

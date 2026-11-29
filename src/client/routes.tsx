@@ -83,6 +83,7 @@ export const router = createBrowserRouter([
                 children: [
                   { path: 'raids', lazy: () => import('./pages/devtools/raids') },
                   { index: true, lazy: () => import('./pages/dashboard/index') },
+                  { path: 'item-studio', lazy: () => import('./pages/dashboard/item-studio') },
                   { path: 'metrics', lazy: () => import('./pages/dashboard/metrics') },
                   { path: 'settings', lazy: () => import('./pages/dashboard/settings') },
                   { path: 'files', lazy: () => import('./pages/dashboard/files') },

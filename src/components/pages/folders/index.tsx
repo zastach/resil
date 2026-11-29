@@ -61,6 +61,10 @@ export default function DashboardFolders() {
     isLoading,
   } = useSWR<Folder>(currentFolderId ? `/api/user/folders/${currentFolderId}?noincl=true` : null);
 
+  const { data: studioPhotos } = useSWR<{ id: string; title: string }[]>(
+    currentFolderId ? '/api/item-studio/album/folder/' + encodeURIComponent(currentFolderId) : null,
+  );
+
   const form = useForm({
     initialValues: {
       name: '',
@@ -253,6 +257,30 @@ export default function DashboardFolders() {
               : t('page.folderFiles', { name: currentFolder.name })}
           </Text>
           <Collapse expanded={filesOpen}>
+            {studioPhotos && studioPhotos.length > 0 && (
+              <Stack>
+                <Anchor
+                  href={
+                    '/dashboard/item-studio?view=photos&folder=' + encodeURIComponent(currentFolderId ?? '')
+                  }
+                >
+                  Organize camera photographs in Item Studio
+                </Anchor>
+                <Group>
+                  {studioPhotos.map((photo) => (
+                    <a key={photo.id} href={'/api/item-studio/media/' + photo.id}>
+                      <img
+                        src={'/api/item-studio/media/' + photo.id}
+                        alt={photo.title}
+                        title={photo.title}
+                        loading='lazy'
+                        width={120}
+                      />
+                    </a>
+                  ))}
+                </Group>
+              </Stack>
+            )}
             {currentFolderId && <FolderImageEntries key={currentFolderId} folderId={currentFolderId} />}
             <Button
               mt='sm'
