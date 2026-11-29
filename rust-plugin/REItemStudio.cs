@@ -9,7 +9,7 @@ using Oxide.Core;
 
 namespace Oxide.Plugins
 {
-[Info("REItemStudio", "Rust Empires", "0.1.1")]
+[Info("REItemStudio", "Rust Empires", "0.1.2")]
 [Description("Links an authenticated Rust player to their Resil Item Studio account.")]
 public class REItemStudio : RustPlugin
 {
@@ -40,7 +40,22 @@ public class REItemStudio : RustPlugin
         public string Wipe = "";
         public Dictionary<string, ulong> Items = new Dictionary<string, ulong>();
         public Dictionary<string, ulong> Placed = new Dictionary<string, ulong>();
+        public HashSet<string> CraftedMobiles = new HashSet<string>();
+        public Dictionary<ulong, MobileBinding> MobileBindings = new Dictionary<ulong, MobileBinding>();
+        public Dictionary<string, HashSet<int>> RetiredMobileNumbers = new Dictionary<string, HashSet<int>>();
     }
+    private class MobileBinding
+    {
+        public string ItemId;
+        public int Number;
+    }
+    private class MobileReplacement : MobileBinding
+    {
+        public float ExpiresAt;
+    }
+    private readonly Dictionary<ulong, MobileReplacement> mobileReplacements =
+        new Dictionary<ulong, MobileReplacement>();
+    private bool phoneRegistryReady;
     private PhoneProvenance provenance;
     private void SaveOrigins() => Interface.Oxide.DataFileSystem.WriteObject(Name + "/PhoneOrigins", provenance);
     private void OnServerInitialized()
@@ -51,7 +66,79 @@ public class REItemStudio : RustPlugin
             provenance = new PhoneProvenance { Wipe = wipe };
             SaveOrigins();
         }
+        phoneRegistryReady = true;
+        if (provenance.RetiredMobileNumbers.Count == 0)
+            return;
+
+        // Old and new handsets may load in either order. Release retired numbers before
+        // restoring a replacement whose saved number was already in the registry.
+        var phones = new Dictionary<string, MobilePhone>();
+        foreach (var entity in BaseNetworkable.serverEntities)
+        {
+            var phone = entity as MobilePhone;
+            if (phone == null || phone.Controller == null)
+                continue;
+            ReconcileRetiredMobile(phone);
+            phones[phone.ownerItemUID.ToString()] = phone;
+        }
+        foreach (var binding in provenance.MobileBindings.Values)
+        {
+            MobilePhone phone;
+            if (phones.TryGetValue(binding.ItemId, out phone) && phone.Controller.PhoneNumber == binding.Number &&
+                !TelephoneManager.IsNumberInUse(binding.Number))
+                TelephoneManager.RegisterTelephone(phone.Controller, false);
+        }
     }
+
+    private void OnEntitySpawned(MobilePhone phone)
+    {
+        if (phoneRegistryReady && provenance.RetiredMobileNumbers.Count != 0)
+            NextTick(() => ReconcileRetiredMobile(phone));
+    }
+
+    private void ReconcileRetiredMobile(MobilePhone phone)
+    {
+        if (phone == null || phone.IsDestroyed || phone.Controller == null)
+            return;
+        HashSet<int> retired;
+        if (!provenance.RetiredMobileNumbers.TryGetValue(phone.ownerItemUID.ToString(), out retired) ||
+            !retired.Contains(phone.Controller.PhoneNumber))
+            return;
+
+        var fresh = FindFreshPhoneNumber(phone.Controller.PhoneNumber);
+        if (fresh == 0)
+        {
+            PrintWarning("Could not allocate a new number for a retired mobile handset.");
+            return;
+        }
+
+        if (phone.Controller.serverState != Telephone.CallState.Idle)
+            phone.Controller.ServerHangUp();
+        ChangePhoneNumber(phone, phone.Controller, fresh);
+    }
+
+    private int FindFreshPhoneNumber(int excluded)
+    {
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            int number = TelephoneManager.GetUnusedTelephoneNumber();
+            if (number == excluded || number < TelephoneManager.MinPhoneNumber || number > TelephoneManager.MaxPhoneNumber ||
+                TelephoneManager.IsNumberInUse(number))
+                continue;
+            bool reserved = false;
+            foreach (var binding in provenance.MobileBindings.Values)
+            {
+                if (binding.Number != number)
+                    continue;
+                reserved = true;
+                break;
+            }
+            if (!reserved)
+                return number;
+        }
+        return 0;
+    }
+
     private void RememberPhone(Item item, ulong owner)
     {
         provenance.Items[item.uid.ToString()] = owner;
@@ -62,6 +149,8 @@ public class REItemStudio : RustPlugin
         if (item == null || crafter == null || crafter.owner == null ||
             (item.info.shortname != "telephone" && item.info.shortname != "mobilephone"))
             return;
+        if (item.info.shortname == "mobilephone")
+            provenance.CraftedMobiles.Add(item.uid.ToString());
         RememberPhone(item, crafter.owner.userID);
     }
     private readonly Dictionary<Deployer, ulong> deskPlacements = new Dictionary<Deployer, ulong>();
@@ -278,11 +367,17 @@ public class REItemStudio : RustPlugin
             RedeemPhone(player, args[1]);
             return;
         }
+        if ((args.Length == 2 || (args.Length == 3 && args[2] == "confirm")) &&
+            args[0] == "replace" && args[1] == "mobile")
+        {
+            ReplaceMobile(player, args.Length == 3);
+            return;
+        }
         if (args.Length == 2 && args[1] == "home")
             args[1] = "desk";
         if (args.Length != 2 || args[0] != "set" || (args[1] != "desk" && args[1] != "mobile"))
         {
-            SendReply(player, "Use /phone redeem <your Resil token>, /phone set home, or /phone set mobile.");
+            SendReply(player, "Use /phone redeem <token>, /phone set home, /phone set mobile, or /phone replace mobile.");
             return;
         }
         string kind = args[1];
@@ -315,10 +410,191 @@ public class REItemStudio : RustPlugin
                         SendReply(player, "Phone changed. Select it again.");
                         return;
                     }
-                    var controller = isMobile ? ((MobilePhone)target).Controller : ((Telephone)target).Controller;
                     int number = JObject.Parse(response).Value<int>("number");
-                    AssignPhone(player, target, controller, number);
+                    if (isMobile)
+                        SetMobileNumber(player, (MobilePhone)target, number, false);
+                    else
+                        AssignPhone(player, target, ((Telephone)target).Controller, number);
                 });
+    }
+
+    private void ReplaceMobile(BasePlayer player, bool confirm)
+    {
+        var phone = player.GetHeldEntity() as MobilePhone;
+        if (phone == null || !MayAssign(player, phone, true))
+        {
+            SendReply(player, "Equip a replacement mobile phone you crafted.");
+            return;
+        }
+        var itemId = player.GetActiveItem().uid.ToString();
+        if (!provenance.CraftedMobiles.Contains(itemId))
+        {
+            SendReply(player, "Craft a new mobile handset after updating Item Studio, then equip it to replace your lost phone.");
+            return;
+        }
+        MobileReplacement confirmation = null;
+        if (confirm && (!mobileReplacements.TryGetValue(player.userID, out confirmation) ||
+                        confirmation.ItemId != itemId || confirmation.ExpiresAt < UnityEngine.Time.realtimeSinceStartup))
+        {
+            SendReply(player, "Use /phone replace mobile with this handset first. Confirmation expires after 60 seconds.");
+            return;
+        }
+        mobileReplacements.Remove(player.userID);
+        Request(player, "runtime/phone", new { steamId = player.UserIDString, kind = "mobile" },
+                (status, response) =>
+                {
+                    if (status != 200)
+                    {
+                        SendReply(player, "Could not verify your reserved mobile number.");
+                        return;
+                    }
+                    if (phone == null || phone.IsDestroyed || player.GetHeldEntity() != phone ||
+                        !MayAssign(player, phone, true) || player.GetActiveItem().uid.ToString() != itemId)
+                    {
+                        SendReply(player, "The handset changed. Equip the replacement and start again.");
+                        return;
+                    }
+                    int number = JObject.Parse(response).Value<int>("number");
+                    if (confirm)
+                    {
+                        if (confirmation.Number != number)
+                        {
+                            SendReply(player, "Your reserved number changed. Start the replacement again.");
+                            return;
+                        }
+                        SetMobileNumber(player, phone, number, true);
+                        return;
+                    }
+                    mobileReplacements[player.userID] = new MobileReplacement
+                    {
+                        ItemId = itemId, Number = number, ExpiresAt = UnityEngine.Time.realtimeSinceStartup + 60f
+                    };
+                    SendReply(player, "Move " + number + " to this handset? Any linked old handset will get a new number. " +
+                                      "Use /phone replace mobile confirm within 60 seconds.");
+                });
+    }
+
+    private void SetMobileNumber(BasePlayer player, MobilePhone phone, int number, bool replace)
+    {
+        var controller = phone.Controller;
+        if (controller == null || number < TelephoneManager.MinPhoneNumber || number > TelephoneManager.MaxPhoneNumber ||
+            TelephoneManager.GetTelephone(controller.PhoneNumber) != controller)
+        {
+            SendReply(player, "This handset is not ready in the phone registry. Try again shortly.");
+            return;
+        }
+        var itemId = phone.ownerItemUID.ToString();
+        if (player.GetActiveItem().uid.ToString() != itemId)
+        {
+            SendReply(player, "The held handset could not be verified.");
+            return;
+        }
+        MobileBinding prior;
+        provenance.MobileBindings.TryGetValue(player.userID, out prior);
+        string oldItem = prior != null && prior.Number == number && prior.ItemId != itemId ? prior.ItemId : null;
+        if (oldItem != null && !replace)
+        {
+            SendReply(player, "This number is linked to another handset. Use /phone replace mobile to move it.");
+            return;
+        }
+
+        var current = TelephoneManager.GetTelephone(number);
+        MobilePhone oldPhone = null;
+        int fresh = 0;
+        if (current != controller && TelephoneManager.IsNumberInUse(number))
+        {
+            if (!replace)
+            {
+                SendReply(player, "That number is in use. For a lost handset, use /phone replace mobile.");
+                return;
+            }
+            oldPhone = current == null ? null : current.ParentEntity as MobilePhone;
+            string registeredItem = oldPhone == null ? null : oldPhone.ownerItemUID.ToString();
+            ulong issuedTo;
+            // Legacy handsets lack a binding. The original craft or redemption journal can
+            // prove an existing mobile belongs to this account even after it changes hands.
+            if (oldPhone == null || oldPhone.Controller != current || current.PhoneNumber != number ||
+                registeredItem == itemId ||
+                (oldItem != null ? registeredItem != oldItem
+                    : !provenance.Items.TryGetValue(registeredItem, out issuedTo) || issuedTo != player.userID))
+            {
+                SendReply(player, "That number is registered to an unrelated device. Neither handset was changed.");
+                return;
+            }
+            if (current.serverState != Telephone.CallState.Idle)
+            {
+                SendReply(player, "The old handset is on a call. Try again once it is idle.");
+                return;
+            }
+            fresh = FindFreshPhoneNumber(number);
+            if (fresh == 0)
+            {
+                SendReply(player, "Rust could not allocate a spare phone number. Neither handset was changed.");
+                return;
+            }
+            oldItem = registeredItem;
+        }
+        if (current != controller && controller.serverState != Telephone.CallState.Idle)
+        {
+            SendReply(player, "Hang up your held handset before changing its number.");
+            return;
+        }
+
+        if (prior == null || prior.ItemId != itemId || prior.Number != number || oldItem != null)
+            SaveMobileBinding(player.userID, new MobileBinding { ItemId = itemId, Number = number }, prior, oldItem);
+        if (oldPhone != null)
+            ChangePhoneNumber(oldPhone, oldPhone.Controller, fresh);
+        if (controller.PhoneNumber != number)
+            ChangePhoneNumber(phone, controller, number);
+        SendReply(player, replace ? "Mobile number moved to this handset: " + number : "Phone number assigned: " + number);
+    }
+
+    private void SaveMobileBinding(ulong playerId, MobileBinding binding, MobileBinding prior, string oldItem)
+    {
+        var retired = provenance.RetiredMobileNumbers;
+        HashSet<int> previous;
+        bool unretired = retired.TryGetValue(binding.ItemId, out previous) && previous.Remove(binding.Number);
+        if (unretired && previous.Count == 0)
+            retired.Remove(binding.ItemId);
+
+        HashSet<int> oldNumbers = null;
+        if (oldItem != null && !retired.TryGetValue(oldItem, out oldNumbers))
+            retired[oldItem] = oldNumbers = new HashSet<int>();
+        bool added = oldNumbers != null && oldNumbers.Add(binding.Number);
+
+        provenance.MobileBindings[playerId] = binding;
+        try
+        {
+            SaveOrigins();
+        }
+        catch
+        {
+            if (prior == null)
+                provenance.MobileBindings.Remove(playerId);
+            else
+                provenance.MobileBindings[playerId] = prior;
+            if (unretired)
+            {
+                previous.Add(binding.Number);
+                retired[binding.ItemId] = previous;
+            }
+            if (added)
+            {
+                oldNumbers.Remove(binding.Number);
+                if (oldNumbers.Count == 0)
+                    retired.Remove(oldItem);
+            }
+            throw;
+        }
+    }
+
+    private void ChangePhoneNumber(BaseEntity phone, PhoneController controller, int number)
+    {
+        if (TelephoneManager.GetTelephone(controller.PhoneNumber) == controller)
+            TelephoneManager.DeregisterTelephone(controller);
+        controller.PhoneNumber = number;
+        TelephoneManager.RegisterTelephone(controller, false);
+        phone.SendNetworkUpdate();
     }
 
     private void AssignPhone(BasePlayer player, BaseEntity target, PhoneController controller, int number)
@@ -343,10 +619,7 @@ public class REItemStudio : RustPlugin
             SendReply(player, "The phone registry is still initializing. Try again shortly.");
             return;
         }
-        TelephoneManager.DeregisterTelephone(controller);
-        controller.PhoneNumber = number;
-        TelephoneManager.RegisterTelephone(controller, true);
-        target.SendNetworkUpdate();
+        ChangePhoneNumber(target, controller, number);
         SendReply(player, "Phone number assigned: " + controller.PhoneNumber);
     }
 
@@ -545,6 +818,7 @@ public class REItemStudio : RustPlugin
     {
         cameraReady.Remove(player.userID);
         nextCopy.Remove(player.userID);
+        mobileReplacements.Remove(player.userID);
     }
 
     private void OnPhotoCaptured(PhotoEntity photo, Item camera, BasePlayer player, byte[] image)

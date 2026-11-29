@@ -43,9 +43,10 @@ Grant a tester access with `oxide.grant user <Steam64> reitemstudio.use`. Web ad
 | Command | Where and when |
 |---|---|
 | reitem.link CODE | F1 console, while connected. Copy the private command from Item Studio. |
-| /phone redeem TOKEN | Copy the token from your desk or mobile reservation. Issues one device of that type per server wipe. Lost or stolen devices do not reset the allowance. |
+| /phone redeem TOKEN | Copy the token from your desk or mobile reservation. Issues one device of that type per server wipe. Lost or stolen devices do not reset the allowance. A player can craft a replacement mobile and move their existing number to it. |
 | /phone set home | Look directly at your eligible placed desk phone within three meters. The desk alias also works. |
 | /phone set mobile | Hold the eligible mobile phone in your active slot. |
+| /phone replace mobile | Hold a mobile handset you crafted after installing v0.1.2. Run the command, then run `/phone replace mobile confirm` within 60 seconds with the same handset equipped. The old verified handset receives a fresh number. |
 | /phone admin inspect | Aim at a desk phone or hold a mobile. Displays its number, network entity and owner. |
 | /phone admin recover | Aim at an already placed desk phone and restore a missing placement record for its native owner. Rust administrators should verify the phone was crafted or redeemed by its placer first. |
 | /phone admin set NUMBER | Assign an exact native number to the selected phone. Requires linked SUPERADMIN authorization and a free live number. |
@@ -59,6 +60,8 @@ Grant a tester access with `oxide.grant user <Steam64> reitemstudio.use`. Web ad
 | /recollection ID STEAM64 [START] | Deliver a saved collection to an online player. START is a one-based item position. Each successful item has its own progress message. |
 
 **Phones.** Choose from randomized offers for separate home/business and mobile reservations. Reservations are free and persist across wipes. Publishing a Yellow Pages listing is optional. Clear the listing to remove it. Releasing a number removes the reservation and listing. A physical device retains its native number until reassigned or removed. Live registry collisions prevent overwriting another phone. Player assignment checks provenance recorded while the plugin was loaded. Pre-install devices without a craft or issuance record require an admin override.
+
+**Lost mobile.** Update the Rust plugin, craft a new handset, and use the replacement commands above. The reserved number follows the replacement. If the number is occupied, the plugin checks that the registered device is the recorded handset. It can also identify an older handset through the craft or redemption records kept by earlier plugin versions. If it finds an unrelated device or an active call, the transfer stops. If a previously bound old handset is offline, the plugin records its retirement and renumbers it when Rust loads it again. Keep the `PhoneOrigins.json` data file when reloading or updating the plugin.
 
 **Keys.** Give a reservation a name on the site. Only administrators can request an exact ID. Assign the ID to personally placed locks and reproduce the matching keys. The reservation is account-bound. Ordinary Rust physical key sharing and naturally occurring collisions still apply.
 
@@ -87,6 +90,9 @@ Use two ordinary linked accounts A and B, one linked site/Rust administrator, a 
 | Reserve a desk and mobile number, refresh and try another player's token | Independent stable numbers. Foreign token rejected. |
 | Redeem each device twice, reconnect and reload the plugin | One physical device of each type. Subsequent attempts cannot issue another. |
 | Craft, deploy and assign a desk phone. Hold and assign a mobile. Try an unequipped mobile, looted phone, another player's desk phone and an occupied number | Valid craft or issue provenance succeeds. Invalid ownership, targets and collisions leave the existing phone unchanged. |
+| Give a bound mobile to a second player, craft a replacement, then confirm replacement with the new handset held | The original handset receives a different, dialable number. The replacement rings at the reserved number. The free redemption stays consumed. |
+| Try replacing with the wrong handset, an expired confirmation, an occupied unrelated number, or either phone on a call | Each case stops before renumbering either handset. |
+| Restart with both handsets present, then test a replacement with the old handset missing | The reserved number stays with the replacement. A retired handset that reappears receives an unused number. |
 | Dial both numbers from another phone, answer, hang up, restart the Rust server and dial again | Native ringing, two-way voice and saved registry state work. Test both directions. |
 | Publish and remove a listing, opt in to a staging webhook, try an administrative blocked pattern, then release and reselect | Directory reflects consent. Only the explicit announcement reaches staging Discord. Forbidden player numbers cannot be claimed. |
 | Reserve two keys, assign one ID to two locks, test both keys as a non-owner, trade a physical key and reload | Matching physical keys open the intended locks, other keys fail, and reservation ownership persists. |
