@@ -44,7 +44,8 @@ export default function Phones() {
     }
   }
   useEffect(() => {
-    void act(refresh);
+    const initialLoad = window.setTimeout(() => void act(refresh), 0);
+    return () => window.clearTimeout(initialLoad);
   }, []);
   return (
     <Stack>

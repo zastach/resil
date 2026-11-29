@@ -30,7 +30,7 @@ export default function MediaLibrary({ admin, section }: { admin: boolean; secti
     [title, setTitle] = useState(''),
     [start, setStart] = useState('0'),
     [end, setEnd] = useState('0');
-  const [busy, setBusy] = useState(false),
+  const [busy, setBusy] = useState(true),
     [error, setError] = useState('');
   const [folders, setFolders] = useState<{ id: string; name: string; parent_id: string | null }[]>([]),
     [folder, setFolder] = useState(new URLSearchParams(location.search).get('folder') ?? ''),
@@ -54,7 +54,8 @@ export default function MediaLibrary({ admin, section }: { admin: boolean; secti
     }
   }
   useEffect(() => {
-    void run(refresh);
+    const initialLoad = window.setTimeout(() => void run(refresh), 0);
+    return () => window.clearTimeout(initialLoad);
   }, []);
   async function choose(file?: File) {
     setClip(null);

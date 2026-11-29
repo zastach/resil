@@ -31,7 +31,8 @@ export default function Keys({ admin }: { admin: boolean }) {
     }
   }
   useEffect(() => {
-    void load();
+    const initialLoad = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(initialLoad);
   }, []);
   return (
     <Stack>

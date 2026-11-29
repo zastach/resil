@@ -9,7 +9,7 @@ export function Component() {
   const [steam, setSteam] = useState<string | null>(null);
   const [admin, setAdmin] = useState(false);
   const [ready, setReady] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
 
@@ -32,7 +32,8 @@ export function Component() {
   }
 
   useEffect(() => {
-    void check();
+    const initialLoad = window.setTimeout(() => void check(), 0);
+    return () => window.clearTimeout(initialLoad);
   }, []);
 
   async function generate() {

@@ -14,7 +14,7 @@ export default function ItemAdmin() {
   const [steam, setSteam] = useState(''),
     [line, setLine] = useState('desk'),
     [number, setNumber] = useState(''),
-    [busy, setBusy] = useState(false),
+    [busy, setBusy] = useState(true),
     [error, setError] = useState('');
   const [pattern, setPattern] = useState(''),
     [rules, setRules] = useState<string[]>([]);
@@ -47,7 +47,8 @@ export default function ItemAdmin() {
     }
   }
   useEffect(() => {
-    void action();
+    const initialLoad = window.setTimeout(() => void action(), 0);
+    return () => window.clearTimeout(initialLoad);
   }, []);
   return (
     <Stack>
