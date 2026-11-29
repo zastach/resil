@@ -9,7 +9,7 @@ using Oxide.Core;
 
 namespace Oxide.Plugins
 {
-[Info("REItemStudio", "Rust Empires", "0.1.0")]
+[Info("REItemStudio", "Rust Empires", "0.1.1")]
 [Description("Links an authenticated Rust player to their Resil Item Studio account.")]
 public class REItemStudio : RustPlugin
 {
@@ -64,21 +64,49 @@ public class REItemStudio : RustPlugin
             return;
         RememberPhone(item, crafter.owner.userID);
     }
+    private readonly Dictionary<Deployer, ulong> deskPlacements = new Dictionary<Deployer, ulong>();
+
+    private object CanDeployItem(BasePlayer player, Deployer deployer, NetworkableId target)
+    {
+        if (player == null || deployer == null)
+            return null;
+
+        deskPlacements.Remove(deployer);
+        var item = player.GetActiveItem();
+        ulong owner;
+        if (item == null || item.info.shortname != "telephone" || item.GetHeldEntity() != deployer ||
+            !provenance.Items.TryGetValue(item.uid.ToString(), out owner))
+            return null;
+
+        // Oxide calls OnItemDeployed synchronously if this placement succeeds.
+        deskPlacements[deployer] = owner;
+        NextTick(() => deskPlacements.Remove(deployer));
+        return null;
+    }
+
     private void OnItemDeployed(Deployer deployer, ItemModDeployable mod, BaseEntity entity)
     {
-        if (!(entity is Telephone) || deployer == null)
-            return;
-        var builder = deployer.GetOwnerPlayer();
-        Item item = builder == null ? null : builder.GetActiveItem();
+        RecordDeskPlacement(deployer, entity as Telephone);
+    }
+
+    private void OnItemDeployed(Deployer deployer, BaseEntity parent, BaseEntity entity)
+    {
+        RecordDeskPlacement(deployer, entity as Telephone);
+    }
+
+    private void RecordDeskPlacement(Deployer deployer, Telephone desk)
+    {
         ulong owner;
-        if (item == null || !provenance.Items.TryGetValue(item.uid.ToString(), out owner))
+        if (desk == null || desk.net == null || deployer == null || !deskPlacements.TryGetValue(deployer, out owner))
             return;
-        provenance.Placed[entity.net.ID.ToString()] = owner;
+
+        deskPlacements.Remove(deployer);
+        provenance.Placed[desk.net.ID.ToString()] = owner;
         SaveOrigins();
     }
+
     private bool MayAssign(BasePlayer player, BaseEntity target, bool mobile)
     {
-
         ulong owner;
         if (mobile)
         {
@@ -162,6 +190,28 @@ public class REItemStudio : RustPlugin
         return Physics.Raycast(player.eyes.HeadRay(), out hit, 3f) ? hit.GetEntity() as T : null;
     }
 
+    private Telephone LookAtDeskPhone(BasePlayer player)
+    {
+        var hits = Physics.RaycastAll(player.eyes.HeadRay(), 3f, Physics.DefaultRaycastLayers,
+                                      QueryTriggerInteraction.Collide);
+        Array.Sort(hits, (left, right) => left.distance.CompareTo(right.distance));
+        foreach (var hit in hits)
+        {
+            var collider = hit.collider;
+            if (collider == null)
+                continue;
+            var entity = hit.GetEntity();
+            if (entity == player)
+                continue;
+            var phone = entity as Telephone ?? collider.GetComponentInParent<Telephone>();
+            if (phone != null)
+                return phone;
+            if (!collider.isTrigger)
+                break;
+        }
+        return null;
+    }
+
     [ChatCommand("rekey")]
     private void Key(BasePlayer player, string command, string[] args)
     {
@@ -237,10 +287,17 @@ public class REItemStudio : RustPlugin
         }
         string kind = args[1];
         var isMobile = kind == "mobile";
-        BaseEntity target = isMobile ? player.GetHeldEntity() as MobilePhone : (BaseEntity)LookAt<Telephone>(player);
-        if (target == null || !MayAssign(player, target, isMobile))
+        BaseEntity target = isMobile ? player.GetHeldEntity() as MobilePhone : (BaseEntity)LookAtDeskPhone(player);
+        if (target == null)
         {
-            SendReply(player, isMobile ? "Equip your mobile phone." : "Look directly at a desk phone you placed.");
+            SendReply(player, isMobile ? "Equip your mobile phone." : "Aim at the desk phone from within three meters.");
+            return;
+        }
+        if (!MayAssign(player, target, isMobile))
+        {
+            SendReply(player, isMobile ? "Equip a mobile phone you crafted or redeemed."
+                : target.OwnerID != player.userID ? "You must place the desk phone yourself."
+                : "Item Studio has no matching craft or redemption record for this desk phone. Ask an admin to check it.");
             return;
         }
         Request(player, "runtime/phone", new { steamId = player.UserIDString, kind },
@@ -252,7 +309,7 @@ public class REItemStudio : RustPlugin
                         return;
                     }
                     if (target == null || target.IsDestroyed ||
-                        (isMobile ? player.GetHeldEntity() != target : LookAt<Telephone>(player) != target) ||
+                        (isMobile ? player.GetHeldEntity() != target : LookAtDeskPhone(player) != target) ||
                         !MayAssign(player, target, isMobile))
                     {
                         SendReply(player, "Phone changed. Select it again.");
@@ -301,7 +358,7 @@ public class REItemStudio : RustPlugin
             return;
         }
         var mobile = player.GetHeldEntity() as MobilePhone;
-        var desk = LookAt<Telephone>(player);
+        var desk = LookAtDeskPhone(player);
         BaseEntity target = desk != null ? (BaseEntity)desk : mobile;
         var controller = desk != null ? desk.Controller : mobile != null ? mobile.Controller : null;
         if (controller == null)
@@ -315,10 +372,32 @@ public class REItemStudio : RustPlugin
                       "Number " + controller.PhoneNumber + ", entity " + target.net.ID + ", owner " + target.OwnerID);
             return;
         }
+        if (args.Length == 2 && args[1] == "recover")
+        {
+            ulong recordedOwner;
+            if (desk == null || desk.net == null || desk.OwnerID == 0)
+            {
+                SendReply(player, "Aim at a desk phone placed by a player.");
+                return;
+            }
+            var entityId = desk.net.ID.ToString();
+            if (provenance.Placed.TryGetValue(entityId, out recordedOwner))
+            {
+                SendReply(player, recordedOwner == desk.OwnerID ? "This desk phone already has a placement record."
+                    : "This desk phone has a record for a different player.");
+                return;
+            }
+            provenance.Placed[entityId] = desk.OwnerID;
+            SaveOrigins();
+            Puts("Desk phone placement recovered by " + player.UserIDString + " for player " + desk.OwnerID +
+                 " (entity " + entityId + ").");
+            SendReply(player, "Desk phone placement recovered. Its placer can now use /phone set home.");
+            return;
+        }
         int number;
         if (args.Length != 3 || args[1] != "set" || !int.TryParse(args[2], out number))
         {
-            SendReply(player, "Use /phone admin inspect or /phone admin set <number>.");
+            SendReply(player, "Use /phone admin inspect, /phone admin recover, or /phone admin set <number>.");
             return;
         }
         Request(player, "admin/override",
@@ -326,7 +405,7 @@ public class REItemStudio : RustPlugin
                 (status, response) =>
                 {
                     if (status != 204 || !player.IsAdmin || target == null || target.IsDestroyed ||
-                        (desk != null ? LookAt<Telephone>(player) != target : player.GetHeldEntity() != target))
+                        (desk != null ? LookAtDeskPhone(player) != target : player.GetHeldEntity() != target))
                     {
                         SendReply(player, "Phone override was unavailable or the target changed.");
                         return;

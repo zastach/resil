@@ -47,6 +47,7 @@ Grant a tester access with `oxide.grant user <Steam64> reitemstudio.use`. Web ad
 | /phone set home | Look directly at your eligible placed desk phone within three meters. The desk alias also works. |
 | /phone set mobile | Hold the eligible mobile phone in your active slot. |
 | /phone admin inspect | Aim at a desk phone or hold a mobile. Displays its number, network entity and owner. |
+| /phone admin recover | Aim at an already placed desk phone and restore a missing placement record for its native owner. Rust administrators should verify the phone was crafted or redeemed by its placer first. |
 | /phone admin set NUMBER | Assign an exact native number to the selected phone. Requires linked SUPERADMIN authorization and a free live number. |
 | /rekey make ID | Create a native door key from your reserved ID. |
 | /rekey set ID | Look directly at a key lock you placed. Multiple locks can share the same ID. Existing physical keys retain their original ID. |
