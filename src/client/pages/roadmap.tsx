@@ -60,6 +60,12 @@ const stages = [
     title: 'On the roadmap',
     entries: [
       {
+        title: 'RE Subtitles',
+        icon: IconFlag,
+        summary: 'Read English subtitles while listening to in-game recordings.',
+        detail: 'We plan to explore optional, synchronized subtitles for prerecorded audio and vanilla cassette tapes, including foreign-language recordings, without changing how audio playback feels in Rust.',
+      },
+      {
         title: 'Player-Created NPCs',
         icon: IconUsers,
         summary: 'Bring your own characters into the world.',
