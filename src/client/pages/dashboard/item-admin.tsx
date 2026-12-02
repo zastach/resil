@@ -1,7 +1,7 @@
-import { Alert, Button, Card, Code, Group, Select, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Alert, Button, Card, Code, Group, Select, Stack, Text, Textarea, TextInput, Title } from '@mantine/core';
 import { useEffect, useState } from 'react';
 const path = '/api/item-studio/admin';
-type Entry = { kind: 'desk' | 'mobile' | 'media' | 'key'; id?: string; code?: number };
+type Entry = { kind: 'desk' | 'mobile' | 'media' | 'key' | 'note'; id?: string; code?: number; text?: string };
 export default function ItemAdmin() {
   const [collections, setCollections] = useState<{ id: string; name: string; entries: Entry[] }[]>([]),
     [audit, setAudit] = useState<{ actor: string; action: string; created_at: string; details: unknown }[]>(
@@ -104,7 +104,7 @@ export default function ItemAdmin() {
       />
       <Select
         label='Item to add'
-        data={['desk', 'mobile', 'key', 'media']}
+        data={['desk', 'mobile', 'key', 'media', 'note']}
         value={kind}
         onChange={(v) => {
           setKind(v as Entry['kind']);
@@ -118,8 +118,12 @@ export default function ItemAdmin() {
           onChange={(e) => setValue(e.currentTarget.value)}
         />
       )}
+      {kind === 'note' && (
+        <Textarea label='Note text (preserves line breaks)' minRows={6} maxLength={1024}
+          value={value} onChange={(e) => setValue(e.currentTarget.value)} />
+      )}
       <Button
-        disabled={busy || entries.length >= 32}
+        disabled={busy || entries.length >= 32 || (kind === 'note' && !value.trim())}
         onClick={() => {
           setEntries([
             ...entries,
@@ -127,7 +131,9 @@ export default function ItemAdmin() {
               ? { kind, id: value.trim() }
               : kind === 'key'
                 ? { kind, code: Number(value) }
-                : { kind },
+                : kind === 'note'
+                  ? { kind, text: value }
+                  : { kind },
           ]);
           setValue('');
         }}
@@ -137,7 +143,7 @@ export default function ItemAdmin() {
       {entries.map((e, i) => (
         <Group key={i}>
           <Text>
-            {i + 1}. {e.kind} {e.id ?? e.code}
+            {i + 1}. {e.kind} {e.id ?? e.code ?? e.text}
           </Text>
           <Button variant='subtle' onClick={() => setEntries(entries.filter((_, j) => i !== j))}>
             Remove
@@ -166,6 +172,13 @@ export default function ItemAdmin() {
           >
             Delete collection
           </Button>
+          {c.entries.length === 1 && c.entries[0].kind === 'note' && (
+            <>
+              <Text size='sm' style={{ whiteSpace: 'pre-wrap' }}>{c.entries[0].text}</Text>
+              <Text size='sm'>Restock command for authorized server staff:</Text>
+              <Code>/renote spawn {c.id} 5</Code>
+            </>
+          )}
           <Code>/recollection {c.id} &lt;online Steam ID&gt;</Code>
         </Card>
       ))}

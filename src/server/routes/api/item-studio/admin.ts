@@ -15,6 +15,7 @@ const definition = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('desk') }),
   z.object({ kind: z.literal('mobile') }),
   z.object({ kind: z.literal('media'), id: uuid }),
+  z.object({ kind: z.literal('note'), text: z.string().min(1).max(1024).refine((v) => v.trim().length > 0) }),
 ]);
 type Definition = z.infer<typeof definition>;
 export default typedPlugin(async (server) => {
@@ -136,6 +137,24 @@ export default typedPlugin(async (server) => {
     return saved
       ? res.code(204).send()
       : res.code(409).send({ error: 'Player must be linked with a free reservation slot and number' });
+  });
+  // Only the trusted Rust runtime can request a saved one-note template.
+  // The game plugin independently enforces its local note-spawn permission.
+  server.post(PATH + '/note-spawn', { preHandler: [runtimeGuard], bodyLimit: 2048 }, async (req, res) => {
+    const parsed = z.object({ actor: steam, id: uuid, count: z.number().int().min(1).max(20) }).safeParse(req.body);
+    if (!parsed.success) return res.code(400).send();
+    const { actor, id, count } = parsed.data;
+    const note = await db.transaction(async (tx) => {
+      const r = await tx.execute(sql`SELECT c.entries FROM resil_item_collections c JOIN "User" u ON u.id=c.owner_id WHERE c.id=${id} AND u.role='SUPERADMIN'`);
+      if (!r.rows.length) return null;
+      const entries = r.rows[0].entries as Definition[];
+      if (entries.length !== 1 || entries[0].kind !== 'note') return null;
+      const entry = definition.safeParse(entries[0]);
+      if (!entry.success || entry.data.kind !== 'note') return null;
+      await tx.execute(sql`INSERT INTO resil_item_admin_audit(actor,action,details) VALUES(${actor},'authorize note spawn',${JSON.stringify({ id, count })}::jsonb)`);
+      return entry.data;
+    });
+    return note ? res.header('Cache-Control', 'no-store').send(note) : res.code(404).send();
   });
   server.post(PATH + '/runtime', { preHandler: [runtimeGuard], bodyLimit: 2048 }, async (req, res) => {
     const parsed = z

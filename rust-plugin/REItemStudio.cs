@@ -9,7 +9,7 @@ using Oxide.Core;
 
 namespace Oxide.Plugins
 {
-[Info("REItemStudio", "Rust Empires", "0.1.2")]
+[Info("REItemStudio", "Rust Empires", "0.1.3")]
 [Description("Links an authenticated Rust player to their Resil Item Studio account.")]
 public class REItemStudio : RustPlugin
 {
@@ -29,6 +29,7 @@ public class REItemStudio : RustPlugin
     private void Init()
     {
         permission.RegisterPermission("reitemstudio.use", this);
+        permission.RegisterPermission("reitemstudio.notes.spawn", this);
         settings = Config.ReadObject<Settings>();
         provenance = Interface.Oxide.DataFileSystem.ReadObject<PhoneProvenance>(Name + "/PhoneOrigins") ??
                      new PhoneProvenance();
@@ -921,6 +922,59 @@ public class REItemStudio : RustPlugin
         return "Recorded " + seconds + "-second cassette.";
     }
 
+    private bool CanSpawnNotes(BasePlayer player)
+    {
+        return player != null && player.IsConnected &&
+               (player.IsAdmin || permission.UserHasPermission(player.UserIDString, "reitemstudio.notes.spawn"));
+    }
+
+    [ChatCommand("renote")]
+    private void SpawnNote(BasePlayer actor, string command, string[] args)
+    {
+        Guid id;
+        int count = 1;
+        if (!CanSpawnNotes(actor))
+        {
+            SendReply(actor, "Note spawning permission required.");
+            return;
+        }
+        if (args.Length < 2 || args.Length > 3 || args[0] != "spawn" ||
+            !Guid.TryParse(args[1], out id) ||
+            (args.Length == 3 && (!int.TryParse(args[2], out count) || count < 1 || count > 20)))
+        {
+            SendReply(actor, "Use /renote spawn <saved note ID> [1-20].");
+            return;
+        }
+        Request(actor, "admin/note-spawn", new { actor = actor.UserIDString, id = id.ToString(), count },
+            (status, response) =>
+            {
+                if (status != 200 || !CanSpawnNotes(actor))
+                {
+                    SendReply(actor, "Saved note unavailable or access denied.");
+                    return;
+                }
+                var asset = JObject.Parse(response);
+                var body = asset.Value<string>("text");
+                if (asset.Value<string>("kind") != "note" || string.IsNullOrWhiteSpace(body) || body.Length > 1024)
+                {
+                    SendReply(actor, "Invalid saved note.");
+                    return;
+                }
+                int delivered = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    var item = ItemManager.CreateByName("note", 1);
+                    if (item == null) break;
+                    item.text = body;
+                    item.MarkDirty();
+                    actor.GiveItem(item);
+                    delivered++;
+                }
+                Puts("Note template " + id + " issued by " + actor.UserIDString + ": " + delivered + " copies.");
+                SendReply(actor, "Spawned " + delivered + " of " + count + " notes.");
+            });
+    }
+
     [ChatCommand("recollection")]
     private void Collection(BasePlayer actor, string command, string[] args)
     {
@@ -977,6 +1031,7 @@ public class REItemStudio : RustPlugin
                     {
                         var shortname = kind == "key"      ? "door.key"
                                         : kind == "desk"   ? "telephone"
+                                        : kind == "note"   ? "note"
                                         : kind == "mobile" ? "mobilephone"
                                                            : null;
                         var item = shortname == null ? null : ItemManager.CreateByName(shortname, 1);
@@ -990,6 +1045,11 @@ public class REItemStudio : RustPlugin
                             if (item.instanceData == null)
                                 item.instanceData = new ProtoBuf.Item.InstanceData();
                             item.instanceData.dataInt = asset.Value<int>("code");
+                            item.MarkDirty();
+                        }
+                        if (kind == "note")
+                        {
+                            item.text = asset.Value<string>("text");
                             item.MarkDirty();
                         }
                         if (kind == "desk" || kind == "mobile")

@@ -71,6 +71,10 @@ Grant a tester access with `oxide.grant user <Steam64> reitemstudio.use`. Web ad
 
 **Administration.** The Administration tab supports exact reservations for linked players, blocking eight-position phone number patterns with X wildcards, reusable collections of phones, keys and owned media, and recent audit records. A one-item collection serves as a reusable individual definition. Save a new collection to revise a kit. Delete the old collection when it is no longer needed. A media item referenced by a collection is protected from deletion. Admin cassette distribution creates the recorded tape without consuming a recipient's blank. Collection issuance is sequential, and intentional reruns can distribute another set.
 
+## Saved notes (v0.1.3)
+
+In Administration → Reusable collections, select note, enter the exact text (up to 1024 characters), add it and save a one-item collection. Copy its /renote spawn command. Rust administrators or staff granted `reitemstudio.notes.spawn` can spawn 1–20 copies per command into their own inventory. They do not need the template owner's web account. The template must belong to a current site SUPERADMIN. Mixed collections retain their existing owner authorization. Spawn authorizations are audited on the site; actual counts are logged by Rust. Restock containers manually. Notes retain vanilla editing and trading behavior. Test multiline text, exact punctuation, reconnect/reload persistence, unauthorized spawning, invalid IDs and counts before live use.
+
 ## Data, recovery and rollback
 
 Reservations, links, media, shares, collections, audits and per-wipe receipts are stored in the site database. Craft provenance and the local phone-delivery journal live in `oxide/data/REItemStudio/PhoneOrigins.json`. Preserve this file together with the Rust save. The wipe identifier derives from Rust's save creation time. A genuine new save starts fresh physical-device allowances and local provenance.
