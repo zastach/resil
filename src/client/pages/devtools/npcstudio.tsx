@@ -38,6 +38,7 @@ type Choice = { text: string; next: string; condition: string };
 type Node = { id: string; text: string; audio: string; choices: Choice[] };
 type Npc = {
   folderId?: string | null;
+  modelSourceId?: string;
   createdBy?: string;
   updatedBy?: string;
   updatedAt?: string;
@@ -934,7 +935,7 @@ export function Component() {
               onClick={() => {
                 if (canReplaceDraft())
                   openDraft(
-                    { ...draft, id: starter().id, name: draft.name + ' (Copy)', revision: 1 },
+                    { ...structuredClone(draft), id: starter().id, name: draft.name + ' (Copy)', revision: 1, modelSourceId: draft.modelSourceId || draft.id },
                     '',
                     true,
                   );
