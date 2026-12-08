@@ -31,6 +31,15 @@ export function Component() {
             </Button>
           </Stack>
         </Card>
+        <Card withBorder radius='md' p='lg'>
+          <Stack>
+            <Title order={4}>Map Hosting</Title>
+            <Text size='sm'>Host versioned Rust maps and copy direct server download links.</Text>
+            <Button component={Link} to='/devtools/maps'>
+              Open Map Hosting
+            </Button>
+          </Stack>
+        </Card>
       </SimpleGrid>
     </Stack>
   );

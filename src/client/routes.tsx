@@ -69,6 +69,7 @@ export const router = createBrowserRouter([
                   { index: true, lazy: () => import('./pages/devtools/index') },
                   { path: 'raids', lazy: () => import('./pages/devtools/raids') },
                   { path: 'npcstudio', lazy: () => import('./pages/devtools/npcstudio') },
+                  { path: 'maps', lazy: () => import('./pages/devtools/maps') },
                 ],
               },
             ],

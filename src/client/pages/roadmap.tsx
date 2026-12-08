@@ -22,6 +22,13 @@ const stages = [
         detail:
           'Staff can create NPCs with custom clothing, branching conversations, dialogue logic, and voice audio.',
       },
+      {
+        title: 'Map Hosting',
+        icon: IconFlag,
+        summary: 'Staff can host versioned Rust maps for event development.',
+        detail:
+          'Dedicated map uploads provide stable direct download links for Rust servers, separate from /sil image hosting.',
+      },
     ],
   },
   {
@@ -31,7 +38,8 @@ const stages = [
         title: 'Item Studio',
         icon: IconFlag,
         summary: 'Create custom roleplay items using existing Rust items.',
-        detail: 'Our current development priority is finishing Item Studio before completing the community raid systems.',
+        detail:
+          'Our current development priority is finishing Item Studio before completing the community raid systems.',
       },
       {
         title: 'Community Raid Bases',
@@ -63,7 +71,8 @@ const stages = [
         title: 'RE Subtitles',
         icon: IconFlag,
         summary: 'Read English subtitles while listening to in-game recordings.',
-        detail: 'We plan to explore optional, synchronized subtitles for prerecorded audio and vanilla cassette tapes, including foreign-language recordings, without changing how audio playback feels in Rust.',
+        detail:
+          'We plan to explore optional, synchronized subtitles for prerecorded audio and vanilla cassette tapes, including foreign-language recordings, without changing how audio playback feels in Rust.',
       },
       {
         title: 'Player-Created NPCs',
@@ -95,13 +104,15 @@ const stages = [
         title: 'RE Archive & Time Machine',
         icon: IconFlag,
         summary: 'Preserve and revisit player creations from past wipes.',
-        detail: 'A future concept for saving bases to RESil, restoring them on the creative server with a code, and exploring historical builds on their original archived maps through on-demand server instances. Shelved with no committed development timeline.',
+        detail:
+          'A future concept for saving bases to RESil, restoring them on the creative server with a code, and exploring historical builds on their original archived maps through on-demand server instances. Shelved with no committed development timeline.',
       },
       {
         title: '3D Building & Electrical Studio',
         icon: IconFlag,
         summary: 'Design and simulate vanilla Rust buildings and circuits.',
-        detail: 'A future concept for a browser-based building and electrical simulator with reusable, importable circuit modules. Shelved with no committed development timeline.',
+        detail:
+          'A future concept for a browser-based building and electrical simulator with reusable, importable circuit modules. Shelved with no committed development timeline.',
       },
     ],
   },
