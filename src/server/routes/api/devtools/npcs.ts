@@ -1,3 +1,4 @@
+import { validHeldWeapon } from '@/lib/npc-held-weapon';
 import { db } from '@/lib/db';
 import { encodeVoicePackets } from '@/server/lib/npc-voice';
 import { authenticateUser } from '@/server/middleware/user';
@@ -195,6 +196,7 @@ export default typedPlugin(async (server) => {
     if (Buffer.byteLength(JSON.stringify(body.definition), 'utf8') > MAX_DEFINITION_BYTES)
       return res.code(413).send({ error: 'NPC definition is too large' });
     const definition = body.definition;
+    if (!validHeldWeapon(definition.heldWeapon)) return res.code(400).send({ error: 'Invalid held weapon or skin ID' });
     if (
       !Array.isArray(definition.dialogue) ||
       definition.dialogue.length === 0 ||

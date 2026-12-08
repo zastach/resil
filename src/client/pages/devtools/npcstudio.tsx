@@ -21,6 +21,7 @@ import {
   Title,
 } from '@mantine/core';
 import { IconDownload, IconInfoCircle, IconPlus, IconTrash, IconUpload } from '@tabler/icons-react';
+import { heldWeaponOptions, validHeldWeapon } from '@/lib/npc-held-weapon';
 import bundledWearables from './rust-wearables.json';
 
 type Equipment = { slot: string; shortname: string; skinId: string };
@@ -45,6 +46,7 @@ type Npc = {
   name: string;
   description: string;
   equipment: Equipment[];
+  heldWeapon?: { shortname: string; skinId: string } | null;
   backpack: string;
   killable: boolean;
   hp: number;
@@ -243,6 +245,7 @@ const starter = (): Npc => ({
   name: '',
   description: '',
   equipment: emptyEquipment(),
+  heldWeapon: null,
   backpack: '',
   killable: false,
   hp: 100,
@@ -382,6 +385,7 @@ function download(name: string, body: string, mime: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function validate(n: Npc) {
+  if (!validHeldWeapon(n.heldWeapon)) return 'Invalid held weapon or skin ID.';
   const ids = n.dialogue.map((x) => x.id);
   if (!/^[a-z0-9][a-z0-9-]*$/.test(n.id)) return 'NPC ID must use lowercase letters, numbers and hyphens.';
   if (!n.name.trim()) return 'NPC name required.';
@@ -1020,6 +1024,19 @@ export function Component() {
         </Group>
         <Tabs.Panel value='appearance' pt='md'>
           <Stack>
+            <Card withBorder>
+              <Stack gap='sm'>
+                <Text fw={600}>Held weapon</Text>
+                <Text size='sm' c='dimmed'>Visual equipment only. The NPC does not attack or aim at players.</Text>
+                <Select label='Weapon' searchable clearable placeholder='Unarmed'
+                  data={heldWeaponOptions} value={draft.heldWeapon?.shortname || null}
+                  onChange={(v) => patch({ heldWeapon: v ? { shortname: v, skinId: '0' } : null })}
+                />
+                {draft.heldWeapon && <TextInput label='Weapon skin ID' value={draft.heldWeapon.skinId}
+                  onChange={(e) => patch({ heldWeapon: { shortname: draft.heldWeapon!.shortname, skinId: e.currentTarget.value } })}
+                  description='0 uses the default skin.' />}
+              </Stack>
+            </Card>
             <Text fw={600}>Clothing & armor + backpack</Text>
             <Text size='sm' c='dimmed'>
               Choose equipment by name and see its inventory icon. Advanced item identifiers and skin IDs are
@@ -1480,7 +1497,7 @@ export function Component() {
             <Text size='sm'>Definition ID <code>{baseline.id}</code></Text>
             <Text size='sm'>1. Run <code>/npcstudio sync</code> in game.</Text>
             <Text size='sm'>2. To place a new instance, stand where it should go, face the desired direction, and run <code>{'/npcstudio spawn ' + baseline.id}</code>.</Text>
-            <Text size='sm'>For an existing NPC, edit its conversation in the TalkingNpc editor with <code>/talking_npc</code>. Sync refreshes the definition, and spawning reuses any existing conversation file.</Text>
+            <Text size='sm'>For an existing NPC, run <code>{'/npcstudio apply ' + baseline.id}</code> after sync to update its dialogue and held weapon without moving it. Clothing is unchanged. Requires the updated TalkingNpc plugin.</Text>
           </Stack>
         </Alert>
       )}
