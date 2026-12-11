@@ -1,3 +1,4 @@
+import EnlargedDeployables from './item-enlarged';
 import ItemAdmin from './item-admin';
 import MediaLibrary from './item-media';
 import Keys from './item-keys';
@@ -87,6 +88,7 @@ export function Component() {
             <Tabs.Tab value='keys'>Keys</Tabs.Tab>
             <Tabs.Tab value='tapes'>Audio library</Tabs.Tab>
             <Tabs.Tab value='photos'>Photographs</Tabs.Tab>
+            <Tabs.Tab value='enlarged'>Enlarged Deployables</Tabs.Tab>
             {admin && <Tabs.Tab value='admin'>Administration</Tabs.Tab>}
           </Tabs.List>
           <Tabs.Panel pt='md' value='phones'>
@@ -100,6 +102,9 @@ export function Component() {
           </Tabs.Panel>
           <Tabs.Panel pt='md' value='photos'>
             <MediaLibrary admin={admin} section='photo' />
+          </Tabs.Panel>
+          <Tabs.Panel pt='md' value='enlarged'>
+            <EnlargedDeployables />
           </Tabs.Panel>
           {admin && (
             <Tabs.Panel pt='md' value='admin'>
