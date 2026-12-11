@@ -39,6 +39,7 @@ import {
   IconGraph,
   IconHome,
   IconLink,
+  IconMap,
   IconLogout,
   IconSettingsFilled,
   IconShieldLockFilled,
@@ -104,6 +105,27 @@ const buildNavLinks = (t: TFunction<['layout', 'common', 'serverSettings']>): Na
     href: '/dashboard/raids',
   },
   {
+    label: 'Developer Tools',
+    icon: <IconAdjustments size='1rem' />,
+    active: (path) => path === '/devtools' || path.startsWith('/devtools/'),
+    href: '/devtools',
+    if: (user) => user?.role === 'SUPERADMIN',
+    links: [
+      {
+        label: 'NPC Studio',
+        icon: <IconUsersGroup size='1rem' />,
+        active: (path) => path === '/devtools/npcstudio',
+        href: '/devtools/npcstudio',
+      },
+      {
+        label: 'Map Hosting',
+        icon: <IconMap size='1rem' />,
+        active: (path) => path === '/devtools/maps',
+        href: '/devtools/maps',
+      },
+    ],
+  },
+  {
     label: 'My Images',
     icon: <IconFiles size='1rem' />,
     active: (path: string) => path === '/dashboard/files',
@@ -144,23 +166,8 @@ const buildNavLinks = (t: TFunction<['layout', 'common', 'serverSettings']>): Na
     label: t('nav.administrator'),
     icon: <IconShieldLockFilled size='1rem' />,
     if: (user) => isAdministrator(user?.role),
-    active: (path: string) => path.startsWith('/dashboard/admin') || path.startsWith('/devtools'),
+    active: (path: string) => path.startsWith('/dashboard/admin'),
     links: [
-      {
-        label: 'Developer Tools',
-        icon: <IconAdjustments size='1rem' />,
-        active: (path: string) => path.startsWith('/devtools'),
-        href: '/devtools',
-        if: (user) => user?.role === 'SUPERADMIN',
-        links: [
-          {
-            label: 'NPC Studio',
-            icon: <IconUsersGroup size='1rem' />,
-            active: (path: string) => path.startsWith('/devtools/npcstudio'),
-            href: '/devtools/npcstudio',
-          },
-        ],
-      },
       {
         label: t('nav.adminDashboard'),
         icon: <IconHome size='1rem' />,
