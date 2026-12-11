@@ -1,12 +1,12 @@
 import type { ImageOrganization } from '@/lib/image-organization';
 import { RESIL_MAX_FILE_BYTES } from '@/lib/resil-upload-limits';
-import { copyRustImage } from '@/lib/client/copyRustImage';
+import { copyRustImage, rustImageCommand } from '@/lib/client/copyRustImage';
 import SafeTrans from '@/components/SafeTrans';
 import { Response } from '@/lib/api/response';
 import { UploadOptionsStore } from '@/lib/client/store/uploadOptions';
 import i18n from '@/lib/i18n';
 import { ErrorBody } from '@/lib/response';
-import { ActionIcon, Anchor, Badge, Button, Group, Stack, Text, Tooltip } from '@mantine/core';
+import { ActionIcon, Anchor, Badge, Button, Code, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { useClipboard } from '@mantine/hooks';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
@@ -116,12 +116,14 @@ export function showUploadModal(
     showCopyAll = false,
     actionIconColor,
     labels,
+    signDimensions,
   }: {
     clipboard: ReturnType<typeof useClipboard>;
     clearEphemeral: () => void;
     showCopyAll?: boolean;
     actionIconColor?: string;
     labels?: (string | undefined)[];
+    signDimensions?: (string | undefined)[];
   },
 ) {
   const open = (i: number) => window.open(files[i].url, '_blank');
@@ -140,53 +142,83 @@ export function showUploadModal(
     });
   };
 
+  const signCommandAvailable = (file: Response['/api/upload']['files'][number]) =>
+    !file.pending &&
+    file.size !== undefined &&
+    file.size <= RESIL_MAX_FILE_BYTES &&
+    ['image/png', 'image/jpeg'].includes(file.type);
+  const readyForRust = files.some((file, index) => signDimensions?.[index] && signCommandAvailable(file));
+
   const pendingCount = files.filter((file) => file.pending).length;
 
   const modalId = modals.open({
-    title: i18n.t('upload:modal.title', { count: files.length }),
+    title: readyForRust ? '3. Ready to use' : i18n.t('upload:modal.title', { count: files.length }),
     size: 'auto',
     children: (
       <>
         <Stack>
-          {files.map((file, i) => (
-            <Group key={i} justify='space-between'>
-              <Group justify='left' gap='xs'>
-                {labels?.[i] && (
-                  <Badge color={labels[i] === 'Sign-ready copy' ? undefined : 'gray'} variant='light'>
-                    {labels[i]}
-                  </Badge>
-                )}
-                <Anchor
-                  component={Link}
-                  to={file.url}
-                  target='_blank'
-                  c={file.pending ? 'dimmed' : undefined}
-                >
-                  {file.originalName ?? file.url}
-                </Anchor>
-              </Group>
-              <Group justify='right'>
-                {!file.pending &&
-                  file.size !== undefined &&
-                  file.size <= RESIL_MAX_FILE_BYTES &&
-                  ['image/png', 'image/jpeg'].includes(file.type) && (
+          {files.map((file, i) => {
+            const dimensions = signDimensions?.[i];
+            if (dimensions && signCommandAvailable(file)) {
+              return (
+                <Stack key={file.name} gap='xs'>
+                  <Anchor component={Link} to={file.url} target='_blank' fw={600}>
+                    {file.originalName ?? 'Image ready for Rust'}
+                  </Anchor>
+                  <Text size='sm' c='dimmed'>
+                    {dimensions} · Optimized for Rust
+                  </Text>
+                  <Code block style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                    {rustImageCommand(file.name)}
+                  </Code>
+                  <Group>
+                    <Button size='xs' onClick={() => copyRustImage(file.name, clipboard)}>
+                      Copy /sil command
+                    </Button>
+                    <Button size='xs' variant='subtle' onClick={() => copy(i)}>
+                      Copy image link
+                    </Button>
+                  </Group>
+                </Stack>
+              );
+            }
+            return (
+              <Group key={i} justify='space-between'>
+                <Group justify='left' gap='xs'>
+                  {labels?.[i] && (
+                    <Badge color={labels[i] === 'Sign-ready copy' ? undefined : 'gray'} variant='light'>
+                      {labels[i]}
+                    </Badge>
+                  )}
+                  <Anchor
+                    component={Link}
+                    to={file.url}
+                    target='_blank'
+                    c={file.pending ? 'dimmed' : undefined}
+                  >
+                    {file.originalName ?? file.url}
+                  </Anchor>
+                </Group>
+                <Group justify='right'>
+                  {signCommandAvailable(file) && (
                     <Button size='xs' onClick={() => copyRustImage(file.name, clipboard)}>
                       {labels?.[i] === 'Sign-ready copy' ? 'Copy sign /sil' : 'Copy /sil'}
                     </Button>
                   )}
-                <Tooltip label={i18n.t('upload:modal.open')}>
-                  <ActionIcon onClick={() => open(i)} variant='filled' color={actionIconColor}>
-                    <IconExternalLink size='1rem' />
-                  </ActionIcon>
-                </Tooltip>
-                <Tooltip label={i18n.t('upload:modal.copy')}>
-                  <ActionIcon onClick={() => copy(i)} variant='filled' color={actionIconColor}>
-                    <IconClipboardCopy size='1rem' />
-                  </ActionIcon>
-                </Tooltip>
+                  <Tooltip label={i18n.t('upload:modal.open')}>
+                    <ActionIcon onClick={() => open(i)} variant='filled' color={actionIconColor}>
+                      <IconExternalLink size='1rem' />
+                    </ActionIcon>
+                  </Tooltip>
+                  <Tooltip label={i18n.t('upload:modal.copy')}>
+                    <ActionIcon onClick={() => copy(i)} variant='filled' color={actionIconColor}>
+                      <IconClipboardCopy size='1rem' />
+                    </ActionIcon>
+                  </Tooltip>
+                </Group>
               </Group>
-            </Group>
-          ))}
+            );
+          })}
         </Stack>
         {pendingCount > 0 && (
           <Text size='sm' c='dimmed' mt='sm'>
@@ -234,7 +266,7 @@ export function showUploadModal(
         <Group mt='md' gap='sm' grow>
           <Button
             component={Link}
-            to='/dashboard/upload/file'
+            to={readyForRust ? '/dashboard/upload/file?purpose=sign' : '/dashboard/upload/file'}
             variant='light'
             onClick={() => modals.close(modalId)}
           >

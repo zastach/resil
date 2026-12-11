@@ -12,7 +12,7 @@ const stages = [
         icon: IconPhoto,
         summary: 'Get your images ready for Rust signs.',
         detail:
-          'Upload an image, choose an in-game sign, and preview how it should look. Save the original, the /sil-ready version, or both.',
+          'Choose a Rust sign or custom size, preview your artwork, and copy the finished /sil command. Use Upload Images for regular uploads.',
         link: { to: '/auth/image-guide', label: 'View sign dimensions' },
       },
       {

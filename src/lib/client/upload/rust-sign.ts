@@ -1,6 +1,6 @@
 import { rustSignGroups } from '@/lib/rust-sign-sizes';
 
-type SignPreset = readonly [
+export type SignPreset = readonly [
   name: string,
   width: number,
   height: number,
@@ -57,7 +57,9 @@ async function encodeSignPng(canvas: HTMLCanvasElement, limit: number, resizeInS
       output = smaller;
     }
     const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, 'image/png'));
-    if (blob?.type === 'image/png' && blob.size <= limit) return blob;
+    if (blob?.type === 'image/png' && blob.size <= limit) {
+      return { blob, width: output.width, height: output.height };
+    }
   }
   return null;
 }
@@ -160,7 +162,14 @@ export async function makeSignCopy(
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/-$/, '');
-  const blob = await encodeSignPng(canvas, limit, options?.resizeInSignArtist ?? false);
-  if (blob) return { file: new File([blob], `${stem}-${suffix}.png`, { type: blob.type }), clipped };
+  const output = await encodeSignPng(canvas, limit, options?.resizeInSignArtist ?? false);
+  if (output) {
+    return {
+      file: new File([output.blob], `${stem}-${suffix}.png`, { type: output.blob.type }),
+      clipped,
+      width: output.width,
+      height: output.height,
+    };
+  }
   throw new Error(`The sign copy of "${file.name}" exceeds the upload limit.`);
 }

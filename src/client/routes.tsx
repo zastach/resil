@@ -58,6 +58,7 @@ export const router = createBrowserRouter([
             Component: Layout,
             loader: dashboardLoader,
             children: [
+              { index: true, lazy: () => import('./pages/devtools/index') },
               {
                 loader: async () => {
                   const res = await fetch('/api/user');
@@ -66,7 +67,6 @@ export const router = createBrowserRouter([
                   if (user.role !== 'SUPERADMIN') return redirect('/dashboard');
                 },
                 children: [
-                  { index: true, lazy: () => import('./pages/devtools/index') },
                   { path: 'raids', lazy: () => import('./pages/devtools/raids') },
                   { path: 'npcstudio', lazy: () => import('./pages/devtools/npcstudio') },
                   { path: 'maps', lazy: () => import('./pages/devtools/maps') },

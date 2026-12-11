@@ -41,6 +41,7 @@ import {
   IconLink,
   IconMap,
   IconLogout,
+  IconPhoto,
   IconSettingsFilled,
   IconShieldLockFilled,
   IconStopwatch,
@@ -78,6 +79,12 @@ const buildNavLinks = (t: TFunction<['layout', 'common', 'serverSettings']>): Na
     href: '/dashboard/upload/file',
   },
   {
+    label: 'Upload for a Rust Sign',
+    icon: <IconPhoto size='1rem' />,
+    active: (path) => path === '/dashboard/upload/file?purpose=sign',
+    href: '/dashboard/upload/file?purpose=sign',
+  },
+  {
     label: 'Dashboard',
     icon: <IconHome size='1rem' />,
     active: (path: string) => path === '/dashboard',
@@ -93,35 +100,36 @@ const buildNavLinks = (t: TFunction<['layout', 'common', 'serverSettings']>): Na
       (config.features.metrics.adminOnly ? isAdministrator(user?.role) : true),
   },
   {
-    label: 'Item Studio',
-    icon: <IconFolder size='1rem' />,
-    active: (path) => path === '/dashboard/item-studio',
-    href: '/dashboard/item-studio',
-  },
-  {
-    label: 'Raid Center',
-    icon: <IconFolder size='1rem' />,
-    active: (path) => path === '/dashboard/raids',
-    href: '/dashboard/raids',
-  },
-  {
     label: 'Developer Tools',
     icon: <IconAdjustments size='1rem' />,
     active: (path) => path === '/devtools' || path.startsWith('/devtools/'),
     href: '/devtools',
-    if: (user) => user?.role === 'SUPERADMIN',
     links: [
+      {
+        label: 'Item Studio',
+        icon: <IconFolder size='1rem' />,
+        active: (path) => path === '/dashboard/item-studio',
+        href: '/dashboard/item-studio',
+      },
+      {
+        label: 'Raid Center',
+        icon: <IconFolder size='1rem' />,
+        active: (path) => path === '/dashboard/raids' || path === '/devtools/raids',
+        href: '/dashboard/raids',
+      },
       {
         label: 'NPC Studio',
         icon: <IconUsersGroup size='1rem' />,
         active: (path) => path === '/devtools/npcstudio',
         href: '/devtools/npcstudio',
+        if: (user) => user?.role === 'SUPERADMIN',
       },
       {
         label: 'Map Hosting',
         icon: <IconMap size='1rem' />,
         active: (path) => path === '/devtools/maps',
         href: '/devtools/maps',
+        if: (user) => user?.role === 'SUPERADMIN',
       },
     ],
   },
@@ -308,9 +316,13 @@ export default function Layout() {
     };
   }, [raidNoticeUser]);
 
-  const [prev, setPrev] = useState(location.pathname);
-  if (prev !== location.pathname) {
-    setPrev(location.pathname);
+  const uploadSign =
+    location.pathname === '/dashboard/upload/file' &&
+    new URLSearchParams(location.search).get('purpose') === 'sign';
+  const navPath = uploadSign ? '/dashboard/upload/file?purpose=sign' : location.pathname;
+  const [prev, setPrev] = useState(navPath);
+  if (prev !== navPath) {
+    setPrev(navPath);
     setOpened(false);
   }
 
@@ -430,7 +442,7 @@ export default function Layout() {
             <ScrollArea mah='calc(100vh - 200px)'>
               {renderLinks(
                 buildNavLinks(t),
-                location.pathname,
+                navPath,
                 user as Response['/api/user']['user'],
                 config,
                 navigate,
@@ -444,12 +456,6 @@ export default function Layout() {
 
               <ScrollArea mah='auto'>
                 <Box>
-                  <NavLink
-                    label='Upload for a Rust Sign'
-                    component={Link}
-                    to='/dashboard/image-optimizer'
-                    leftSection={<IconExternalLink size='1rem' />}
-                  />
                   <NavLink
                     label='Rust Image Guide'
                     component={Link}

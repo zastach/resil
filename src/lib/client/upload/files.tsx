@@ -25,9 +25,14 @@ export async function uploadFileBatch(
   {
     config,
     labels,
+    signDimensions,
     ...context
   }: UploadContextHandlers &
-    UploadHeadersOptions & { config: SafeConfig; labels?: ReadonlyMap<File, string> },
+    UploadHeadersOptions & {
+      config: SafeConfig;
+      labels?: ReadonlyMap<File, string>;
+      signDimensions?: ReadonlyMap<File, string>;
+    },
 ) {
   const maxBytes = config.chunks.enabled && bytes(config.chunks.max);
   const partialUploads = maxBytes ? files.filter((file) => file.size >= maxBytes) : [];
@@ -76,12 +81,13 @@ export async function uploadFileBatch(
 
   const allFiles = [...(uploadedNormal?.files ?? []), ...(uploadedPartial?.files ?? [])];
   if (allFiles.length > 0) {
-    const resultLabels = labels && [
-      ...(uploadedNormal?.files.map((_, i) => labels.get(normalUploads[i])) ?? []),
-      ...(uploadedPartial?.files.map((_, i) => labels.get(partialUploads[i])) ?? []),
+    const uploadedInputs = [
+      ...normalUploads.slice(0, uploadedNormal?.files.length ?? 0),
+      ...partialUploads.slice(0, uploadedPartial?.files.length ?? 0),
     ];
     showUploadModal(allFiles, {
-      labels: resultLabels,
+      labels: labels && uploadedInputs.map((file) => labels.get(file)),
+      signDimensions: signDimensions && uploadedInputs.map((file) => signDimensions.get(file)),
       clipboard: context.clipboard,
       clearEphemeral: () => {
         if (allFiles.length === files.length) context.clearEphemeral();

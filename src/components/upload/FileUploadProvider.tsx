@@ -19,6 +19,7 @@ type FileUploadContextType = {
     destination?: string,
     labels?: ReadonlyMap<File, string>,
     organization?: ReadonlyMap<File, ImageOrganization>,
+    signDimensions?: ReadonlyMap<File, string>,
   ) => Promise<void>;
 };
 
@@ -53,6 +54,7 @@ export default function FileUploadProvider({
       destination?: string,
       labels?: ReadonlyMap<File, string>,
       organization?: ReadonlyMap<File, ImageOrganization>,
+      signDimensions?: ReadonlyMap<File, string>,
     ) => {
       if (batch.length === 0) return Promise.resolve();
 
@@ -64,6 +66,7 @@ export default function FileUploadProvider({
             config,
             labels,
             organization,
+            signDimensions,
             options: { ...defaultUploadOptions, addOriginalName: true },
             ephemeral: defaultEphemeralOptions,
             folder: folder ?? destination,
