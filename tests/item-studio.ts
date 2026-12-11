@@ -79,6 +79,22 @@ test('Item Studio routes enforce ownership and lifecycle rules with a migrated d
     await call('POST', '/runtime/link', 'runtime', { steamId, code }, 409);
     assert.equal((await call('GET', '', user)).json().steamId, steamId);
   }
+  const speaker = { steamId: first, scale: '2.75' };
+  await call('POST', '/runtime/enlarged-speaker', 'a', speaker, 401);
+  await call(
+    'POST',
+    '/runtime/enlarged-speaker',
+    'runtime',
+    { ...speaker, steamId: '76561198000000003' },
+    404,
+  );
+  for (const scale of ['1', '6.01', '2.751', '2e0', '2,75', 'NaN', ' 3', '3\n']) {
+    await call('POST', '/runtime/enlarged-speaker', 'runtime', { ...speaker, scale }, 400);
+  }
+  for (const scale of ['1.01', '2.75', '6']) {
+    const result = await call('POST', '/runtime/enlarged-speaker', 'runtime', { ...speaker, scale });
+    assert.equal(result.json().scale, Number(scale));
+  }
   await call('POST', '/phones', 'a', { kind: 'desk', number: 12345678 }, 409);
   const { numbers } = (await call('POST', '/phones/offers', 'a', { kind: 'desk' })).json();
   assert.equal(numbers.length, 5);

@@ -71,6 +71,17 @@ Grant a tester access with `oxide.grant user <Steam64> reitemstudio.use`. Web ad
 
 **Administration.** The Administration tab supports exact reservations for linked players, blocking eight-position phone number patterns with X wildcards, reusable collections of phones, keys and owned media, and recent audit records. A one-item collection serves as a reusable individual definition. Save a new collection to revise a kit. Delete the old collection when it is no longer needed. A media item referenced by a collection is protected from deletion. Admin cassette distribution creates the recorded tape without consuming a recipient's blank. Collection issuance is sequential, and intentional reruns can distribute another set.
 
+**Enlarged Deployables preview.** In Item Studio, choose a size multiplier from 1.01× to 6× for a
+Connected Speaker. On the creative server, use a linked account, equip a single speaker, and paste the
+generated `/reitem speaker <size>` command in chat. Enable `EnableEnlargedDeployables` in the Rust plugin
+config on that server. The selected size belongs to the equipped item. Preserve
+`oxide/data/REItemStudio/EnlargedSpeakers.json` with the matching Rust save to retain inventory and
+pickup metadata.
+
+Before enabling this on a live server, test two different sizes with two clients. Check wall clearance,
+wiring and playback. Attempt a blocked placement and verify the item stays in inventory. Pick it up, verify that it stays separate from normal speakers, and redeploy it. Restart and check the
+model, wiring and size again. The Rust placement ghost shows the standard speaker. The plugin checks clearance for the selected size when placing.
+
 ## Data, recovery and rollback
 
 Reservations, links, media, shares, collections, audits and per-wipe receipts are stored in the site database. Craft provenance and the local phone-delivery journal live in `oxide/data/REItemStudio/PhoneOrigins.json`. Preserve this file together with the Rust save. The wipe identifier derives from Rust's save creation time. A genuine new save starts fresh physical-device allowances and local provenance.
