@@ -18,7 +18,10 @@ export function validChoiceClues(choice: unknown): boolean {
     if (
       value != null &&
       value !== '' &&
-      (typeof value !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,79}$/.test(value) || /\s/.test(value))
+      (typeof value !== 'string' ||
+        !/^[a-z0-9][a-z0-9._-]{0,79}$/.test(value) ||
+        /\s/.test(value) ||
+        value.startsWith('quest-progress.'))
     )
       return false;
   }

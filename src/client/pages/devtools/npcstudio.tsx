@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   FileInput,
+  Spoiler,
   Group,
   Menu,
   Popover,
@@ -1236,7 +1237,7 @@ export function Component() {
             </Group>
             <Text size='sm' c='dimmed'>
               Start node is the entry point. Responses connect to other nodes; a blank destination ends the
-              conversation. Use the same clue ID to record it on one NPC and require it on another.
+              conversation. Link quest objectives to saved replies in Quest Studio.
             </Text>
             <SimpleGrid cols={{ base: 1, md: 2 }}>
               {draft.dialogue.map((node, i) => (
@@ -1319,24 +1320,30 @@ export function Component() {
                               <IconTrash size={15} />
                             </Button>
                           </Group>
-                          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing='xs'>
-                            {clueFields.map(({ key, label }) => (
-                              <TextInput
-                                key={key}
-                                label={label}
-                                placeholder='case.ledger'
-                                maxLength={80}
-                                value={choice[key] || ''}
-                                onChange={(e) =>
-                                  updateNode(i, {
-                                    choices: node.choices.map((c, k) =>
-                                      k === j ? { ...c, [key]: e.currentTarget.value } : c,
-                                    ),
-                                  })
-                                }
-                              />
-                            ))}
-                          </SimpleGrid>
+                          <Spoiler
+                            maxHeight={0}
+                            showLabel='Legacy clue rules'
+                            hideLabel='Hide legacy clue rules'
+                          >
+                            <SimpleGrid cols={{ base: 1, sm: 3 }} spacing='xs'>
+                              {clueFields.map(({ key, label }) => (
+                                <TextInput
+                                  key={key}
+                                  label={label}
+                                  placeholder='case.ledger'
+                                  maxLength={80}
+                                  value={choice[key] || ''}
+                                  onChange={(e) =>
+                                    updateNode(i, {
+                                      choices: node.choices.map((c, k) =>
+                                        k === j ? { ...c, [key]: e.currentTarget.value } : c,
+                                      ),
+                                    })
+                                  }
+                                />
+                              ))}
+                            </SimpleGrid>
+                          </Spoiler>
                         </Stack>
                       </Card>
                     ))}

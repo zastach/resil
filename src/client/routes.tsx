@@ -68,6 +68,7 @@ export const router = createBrowserRouter([
                 },
                 children: [
                   { path: 'raids', lazy: () => import('./pages/devtools/raids') },
+                  { path: 'queststudio', lazy: () => import('./pages/devtools/queststudio') },
                   { path: 'npcstudio', lazy: () => import('./pages/devtools/npcstudio') },
                   { path: 'maps', lazy: () => import('./pages/devtools/maps') },
                 ],

@@ -1,3 +1,14 @@
+import {
+  exactReply,
+  publishError,
+  QUEST_STAGES_CAPABILITY,
+  questDraft,
+  questId,
+  runtimeQuestManifest,
+  type NpcQuestSource,
+  type Quest,
+  type QuestDraft,
+} from '@/lib/quest-studio';
 import { definitionUsesQuestClues, QUEST_CLUES_CAPABILITY, validChoiceClues } from '@/lib/npc-quest-clues';
 import { validHeldWeapon } from '@/lib/npc-held-weapon';
 import { db } from '@/lib/db';
@@ -42,6 +53,10 @@ const guard = async (
 let initialized: Promise<void> | undefined;
 function setup() {
   initialized ??= (async () => {
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS resil_quests (
+      id TEXT PRIMARY KEY, definition JSONB NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+      published BOOLEAN NOT NULL DEFAULT false, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`);
     await db.execute(
       sql`CREATE TABLE IF NOT EXISTS resil_npc_folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
     );
@@ -69,16 +84,106 @@ export default typedPlugin(async (server) => {
     if (!secret || secret.length < 32 || req.headers.authorization !== 'Bearer ' + secret)
       return res.code(401).send({ error: 'Runtime authentication required' });
   };
+  type SqlExecutor = Pick<typeof db, 'execute'>;
+  const questLock = (tx: SqlExecutor) => tx.execute(sql`SELECT pg_advisory_xact_lock(86505725)`);
+  const listQuests = async (tx: SqlExecutor, onlyPublished = false): Promise<Quest[]> => {
+    const result = await tx.execute(sql`SELECT id, definition, revision, published FROM resil_quests
+      WHERE (${!onlyPublished} OR published) ORDER BY updated_at DESC`);
+    return result.rows.map((r) => ({
+      ...(r.definition as QuestDraft),
+      id: String(r.id),
+      revision: Number(r.revision),
+      published: r.published === true,
+    }));
+  };
+  const questIdsForNpc = (quests: Quest[], npcId: string) =>
+    quests.flatMap((q) => q.objectives.filter((o) => o.target?.npcId === npcId).map((o) => o.target!));
+  const fetchNpcRows = (tx: SqlExecutor) =>
+    tx.execute(sql`SELECT id,name,definition,revision FROM resil_npc_definitions ORDER BY name`);
+
+  server.get(PATH + '/quests', { preHandler: [guard] }, async (_req, res) => {
+    await setup();
+    return res.send({ quests: await listQuests(db) });
+  });
+  server.post(PATH + '/quests', { preHandler: [guard] }, async (req, res) => {
+    const parsed = questDraft.safeParse(req.body);
+    if (!parsed.success) return res.code(400).send({ error: 'Give the quest and each objective a name.' });
+    await setup();
+    const quest = { ...parsed.data, id: 'q-' + crypto.randomUUID(), revision: 1, published: false };
+    await db.execute(
+      sql`INSERT INTO resil_quests(id, definition) VALUES (${quest.id}, ${JSON.stringify(parsed.data)}::jsonb)`,
+    );
+    return res.code(201).send(quest);
+  });
+  server.put(PATH + '/quests/:id', { preHandler: [guard] }, async (req, res) => {
+    const idResult = questId.safeParse((req.params as { id: string }).id);
+    const parsed = questDraft.extend({ revision: z.number().int().min(1) }).safeParse(req.body);
+    if (!idResult.success || !parsed.success) return res.code(400).send({ error: 'Invalid quest draft.' });
+    await setup();
+    const { revision, ...draft } = parsed.data;
+    const result =
+      await db.execute(sql`UPDATE resil_quests SET definition=${JSON.stringify(draft)}::jsonb, revision=revision+1,
+      updated_at=now() WHERE id=${idResult.data} AND revision=${revision} AND NOT published RETURNING revision`);
+    if (!result.rows.length)
+      return res.code(409).send({ error: 'The quest changed or was published. Refresh before saving.' });
+    return res.send({
+      ...draft,
+      id: idResult.data,
+      revision: Number(result.rows[0].revision),
+      published: false,
+    });
+  });
+  server.post(PATH + '/quests/:id/publish', { preHandler: [guard] }, async (req, res) => {
+    const idResult = questId.safeParse((req.params as { id: string }).id);
+    const parsed = z.object({ revision: z.number().int().min(1) }).safeParse(req.body);
+    if (!idResult.success || !parsed.success) return res.code(400).send({ error: 'Invalid quest revision.' });
+    await setup();
+    const result = await db.transaction(async (tx) => {
+      await questLock(tx);
+      const quests = await listQuests(tx);
+      const draft = quests.find((q) => q.id === idResult.data);
+      if (!draft || draft.published || draft.revision !== parsed.data.revision)
+        return {
+          status: 409,
+          payload: { error: 'The quest changed or was published. Refresh before publishing.' },
+        };
+      const npcs = (await fetchNpcRows(tx)).rows as unknown as NpcQuestSource[];
+      const issue = publishError(
+        draft,
+        npcs,
+        quests.filter((q) => q.published),
+      );
+      if (issue) return { status: 400, payload: { error: issue } };
+      const result =
+        await tx.execute(sql`UPDATE resil_quests SET published=true, revision=revision+1, updated_at=now()
+        WHERE id=${draft.id} AND revision=${draft.revision} AND NOT published RETURNING revision`);
+      if (!result.rows.length)
+        return { status: 409, payload: { error: 'The quest changed before it was published.' } };
+      return {
+        status: 200,
+        payload: { ...draft, revision: Number(result.rows[0].revision), published: true },
+      };
+    });
+    return res.code(result.status).send(result.payload);
+  });
   server.get(PATH + '/runtime', { preHandler: [runtimeGuard] }, async (req, res) => {
     await setup();
-    const npcs = await db.execute(
-      sql`SELECT id,name,definition,revision FROM resil_npc_definitions ORDER BY name`,
-    );
-    const supportsClues = (req.query as { capabilities?: string })?.capabilities === QUEST_CLUES_CAPABILITY;
-    const compatible = supportsClues
-      ? npcs.rows
-      : npcs.rows.filter((row) => !definitionUsesQuestClues(row.definition));
-    return res.header('Cache-Control', 'no-store').send({ version: 1, npcs: compatible });
+    const feed = await db.transaction(async (tx) => {
+      await questLock(tx);
+      const npcs = (await fetchNpcRows(tx)).rows as unknown as NpcQuestSource[];
+      const quests = await listQuests(tx, true);
+      const capability = (req.query as { capabilities?: string })?.capabilities;
+      if (capability === QUEST_STAGES_CAPABILITY) return runtimeQuestManifest(npcs, quests);
+      const questNpcs = new Set(quests.flatMap((q) => q.objectives.map((o) => o.target?.npcId)));
+      return {
+        npcs: npcs.filter(
+          (npc) =>
+            !questNpcs.has(npc.id) &&
+            (capability === QUEST_CLUES_CAPABILITY || !definitionUsesQuestClues(npc.definition)),
+        ),
+      };
+    });
+    return res.header('Cache-Control', 'no-store').send({ version: 1, ...feed });
   });
   server.get(PATH + '/runtime/audio/:id', { preHandler: [runtimeGuard] }, async (req, res) => {
     const audioId = id.parse((req.params as { id: string }).id);
@@ -240,12 +345,10 @@ export default typedPlugin(async (server) => {
         )
           return res.code(400).send({ error: 'Invalid dialogue choice or legacy condition' });
         if (!validChoiceClues(choice))
-          return res
-            .code(400)
-            .send({
-              error:
-                'Clue IDs must be 1–80 lowercase letters, numbers, periods, underscores, or hyphens. A reply cannot require and hide on the same clue.',
-            });
+          return res.code(400).send({
+            error:
+              'Clue IDs must be 1–80 lowercase letters, numbers, periods, underscores, or hyphens. A reply cannot require and hide on the same clue.',
+          });
         if (
           choice.next != null &&
           (typeof choice.next !== 'string' || (choice.next.length > 0 && !nodes.has(choice.next)))
@@ -340,22 +443,40 @@ export default typedPlugin(async (server) => {
     if (!existing.rows.length && expectedRevision > 0)
       return res.code(409).send({ error: 'NPC was deleted since it was loaded.' });
     const author = req.user.username;
-    const result =
-      expectedRevision > 0
-        ? await db.execute(
-            sql`UPDATE resil_npc_definitions SET name=${body.name},folder_id=${body.folderId || null},definition=${JSON.stringify(body.definition)}::jsonb,revision=revision+1,updated_by=${author},updated_at=now() WHERE id=${npcId} AND revision=${expectedRevision} RETURNING revision`,
-          )
-        : await db.execute(
-            sql`INSERT INTO resil_npc_definitions(id,name,folder_id,definition,created_by,updated_by) VALUES (${npcId},${body.name},${body.folderId || null},${JSON.stringify(body.definition)}::jsonb,${author},${author}) ON CONFLICT(id) DO NOTHING RETURNING revision`,
-          );
-    if (!result.rows.length)
-      return res.code(409).send({ error: 'NPC changed since it was loaded. Refresh before saving.' });
-    return res.send({ revision: result.rows[0]?.revision });
+    return db.transaction(async (tx) => {
+      await questLock(tx);
+      const references = questIdsForNpc(await listQuests(tx, true), npcId);
+      if (
+        references.some((ref) => {
+          const reply = exactReply({ id: npcId, name: body.name, definition } as NpcQuestSource, ref);
+          return !reply || reply.requiresClue || reply.grantsClue || reply.hideWithClue;
+        })
+      )
+        return res
+          .code(409)
+          .send({ error: 'A published quest uses a reply you changed. Restore that reply before saving.' });
+      const result =
+        expectedRevision > 0
+          ? await tx.execute(
+              sql`UPDATE resil_npc_definitions SET name=${body.name},folder_id=${body.folderId || null},definition=${JSON.stringify(body.definition)}::jsonb,revision=revision+1,updated_by=${author},updated_at=now() WHERE id=${npcId} AND revision=${expectedRevision} RETURNING revision`,
+            )
+          : await tx.execute(
+              sql`INSERT INTO resil_npc_definitions(id,name,folder_id,definition,created_by,updated_by) VALUES (${npcId},${body.name},${body.folderId || null},${JSON.stringify(body.definition)}::jsonb,${author},${author}) ON CONFLICT(id) DO NOTHING RETURNING revision`,
+            );
+      if (!result.rows.length)
+        return res.code(409).send({ error: 'NPC changed since it was loaded. Refresh before saving.' });
+      return res.send({ revision: result.rows[0]?.revision });
+    });
   });
   server.delete(PATH + '/:id', { preHandler: [guard] }, async (req, res) => {
     const npcId = id.parse((req.params as { id: string }).id);
     await setup();
-    await db.execute(sql`DELETE FROM resil_npc_definitions WHERE id=${npcId}`);
-    return res.send({ ok: true });
+    return db.transaction(async (tx) => {
+      await questLock(tx);
+      if (questIdsForNpc(await listQuests(tx, true), npcId).length)
+        return res.code(409).send({ error: 'This NPC is used by a published quest.' });
+      await tx.execute(sql`DELETE FROM resil_npc_definitions WHERE id=${npcId}`);
+      return res.send({ ok: true });
+    });
   });
 });

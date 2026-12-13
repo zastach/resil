@@ -14,6 +14,12 @@ const tools = [
     href: '/dashboard/raids',
   },
   {
+    title: 'Quest Studio',
+    description: 'Build quests and link objectives to NPC dialogue.',
+    href: '/devtools/queststudio',
+    superAdminOnly: true,
+  },
+  {
     title: 'NPC Studio',
     description: 'Create NPCs, outfits, and branching conversations.',
     href: '/devtools/npcstudio',

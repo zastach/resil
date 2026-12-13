@@ -118,6 +118,13 @@ const buildNavLinks = (t: TFunction<['layout', 'common', 'serverSettings']>): Na
         href: '/dashboard/raids',
       },
       {
+        label: 'Quest Studio',
+        icon: <IconFolder size='1rem' />,
+        active: (path) => path === '/devtools/queststudio',
+        href: '/devtools/queststudio',
+        if: (user) => user?.role === 'SUPERADMIN',
+      },
+      {
         label: 'NPC Studio',
         icon: <IconUsersGroup size='1rem' />,
         active: (path) => path === '/devtools/npcstudio',
