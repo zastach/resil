@@ -41,8 +41,8 @@ jobs:
       - run: python3 -m pip install --disable-pip-version-check 'paramiko==4.0.0'
       - run: python3 scripts/deploy-shockbyte.py --apply TalkingNpc.cs REItemStudio.cs
         env:
-          SHOCKBYTE_SFTP_HOST: ${{ secrets.SHOCKBYTE_SFTP_HOST }}
-          SHOCKBYTE_SFTP_PORT: ${{ secrets.SHOCKBYTE_SFTP_PORT }}
+          SHOCKBYTE_SFTP_HOST: sftp.shockbyte.was1.shockbyte.host
+          SHOCKBYTE_SFTP_PORT: '2222'
           SHOCKBYTE_SFTP_USER: ${{ secrets.SHOCKBYTE_SFTP_USER }}
           SHOCKBYTE_SFTP_PASSWORD: ${{ secrets.SHOCKBYTE_SFTP_PASSWORD }}
           SHOCKBYTE_SFTP_HOST_FINGERPRINT: ${{ secrets.SHOCKBYTE_SFTP_HOST_FINGERPRINT }}
