@@ -6,3 +6,5 @@
 Set the repository variable `SHOCKBYTE_AUTOPUSH` to `false` to pause build-server uploads. Keep connection credentials in the GitHub Environment, not in this repository.
 
 Do not switch production to `trunk` until the production website changes have been merged there and the combined build has been verified.
+
+In Railway, apply any pending Source settings before testing an automatic deployment.
