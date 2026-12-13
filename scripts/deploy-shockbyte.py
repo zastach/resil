@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Deploy only explicitly allowlisted plugins to the Shockbyte build server."""
+import argparse
+import base64
+import datetime as dt
+import errno
+import hashlib
+import hmac
+import os
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+PLUGINS = {"TalkingNpc.cs", "REItemStudio.cs"}
+REMOTE_PLUGINS = "oxide/plugins"
+REMOTE_BACKUPS = "oxide/re-deploy-backups"
+
+
+def resolve(names):
+    resolved = {}
+    for name in names:
+        if name not in PLUGINS or name in resolved:
+            raise ValueError(f"Plugin is not allowlisted or was specified twice: {name}")
+        data = (ROOT / "rust-plugin" / name).read_bytes()
+        plugin_name = re.escape(name.removesuffix(".cs").encode())
+        if not data or not re.search(rb'\[Info\("' + plugin_name + rb'"\s*,', data):
+            raise ValueError(f"Plugin metadata does not match filename: {name}")
+        resolved[name] = data
+    return resolved
+
+
+def checksum(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def get_bytes(sftp, path):
+    with sftp.open(path, "rb") as remote:
+        return remote.read()
+
+
+def put_verified(sftp, path, data):
+    with sftp.open(path, "wb") as remote:
+        remote.write(data)
+    if checksum(get_bytes(sftp, path)) != checksum(data):
+        raise RuntimeError(f"Upload verification failed: {path}")
+
+
+def make_dir(sftp, path):
+    try:
+        sftp.mkdir(path, 0o700)
+    except OSError:
+        sftp.stat(path)
+
+
+def deploy(sftp, release, run_id):
+    sftp.stat(REMOTE_PLUGINS)
+    make_dir(sftp, REMOTE_BACKUPS)
+    rollback_dir = f"{REMOTE_BACKUPS}/{run_id}"
+    # No sharing or reuse of a backup directory across deployments.
+    sftp.mkdir(rollback_dir, 0o700)
+    staged = {}
+    applied = []
+    originals = {}
+    try:
+        for name, data in release.items():
+            destination = f"{REMOTE_PLUGINS}/{name}"
+            try:
+                original = get_bytes(sftp, destination)
+            except OSError as err:
+                if err.errno != errno.ENOENT:
+                    raise
+                original = None
+            originals[name] = original
+            if original == data:
+                print(f"{name}: already matches this release.")
+                continue
+            if original is not None:
+                put_verified(sftp, f"{rollback_dir}/{name}.bak", original)
+            tmp = f"{REMOTE_PLUGINS}/.{name}.{run_id}.staged"
+            staged[name] = tmp
+            put_verified(sftp, tmp, data)
+        # Check same-directory atomic overwrite first, before touching an active plugin.
+        probe_a = f"{REMOTE_PLUGINS}/.{run_id}.probe-a"
+        probe_b = f"{REMOTE_PLUGINS}/.{run_id}.probe-b"
+        if staged:
+            try:
+                put_verified(sftp, probe_a, b"a")
+                put_verified(sftp, probe_b, b"b")
+                sftp.posix_rename(probe_a, probe_b)
+                if get_bytes(sftp, probe_b) != b"a":
+                    raise RuntimeError("Atomic rename check failed")
+            finally:
+                for path in (probe_a, probe_b):
+                    try:
+                        sftp.remove(path)
+                    except OSError:
+                        pass
+        for name, tmp in staged.items():
+            destination = f"{REMOTE_PLUGINS}/{name}"
+            sftp.posix_rename(tmp, destination)
+            applied.append(name)
+            if checksum(get_bytes(sftp, destination)) != checksum(release[name]):
+                raise RuntimeError(f"Final checksum verification failed: {name}")
+            print(f"{name}: uploaded and verified.")
+    except BaseException:
+        incomplete = []
+        for name in reversed(applied):
+            try:
+                destination = f"{REMOTE_PLUGINS}/{name}"
+                if originals[name] is None:
+                    sftp.remove(destination)
+                else:
+                    recovery = f"{REMOTE_PLUGINS}/.{name}.{run_id}.rollback"
+                    put_verified(sftp, recovery, originals[name])
+                    sftp.posix_rename(recovery, destination)
+                    if get_bytes(sftp, destination) != originals[name]:
+                        raise RuntimeError("Rollback checksum mismatch")
+                print(f"{name}: restored previous state.")
+            except Exception:
+                incomplete.append(name)
+        if incomplete:
+            print(f"Manual rollback required for {', '.join(incomplete)}. Backups: {rollback_dir}",
+                  file=sys.stderr)
+        raise
+    finally:
+        for path in staged.values():
+            try:
+                sftp.remove(path)
+            except OSError:
+                pass
+    if applied:
+        print(f"Rollback files: {rollback_dir}")
+    print("File transfer verified. Rust plugin compilation and load are not verified by SFTP.")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("plugins", nargs="+")
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+    release = resolve(args.plugins)
+    for name, data in release.items():
+        print(f"{name}: sha256 {checksum(data)}")
+    if not args.apply:
+        print("Dry run only; no credential accessed and no server contacted.")
+        return
+
+    import paramiko
+    host = os.environ["SHOCKBYTE_SFTP_HOST"]
+    port = int(os.environ.get("SHOCKBYTE_SFTP_PORT") or "22")
+    stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    expected = os.environ["SHOCKBYTE_SFTP_HOST_FINGERPRINT"].strip()
+    if not re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", expected):
+        raise ValueError("Supply the trusted OpenSSH SHA256 fingerprint, without the algorithm prefix.")
+
+    class VerifyPinnedHost(paramiko.MissingHostKeyPolicy):
+        def missing_host_key(self, client, hostname, key):
+            actual = "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode("ascii").rstrip("=")
+            if not hmac.compare_digest(actual, expected):
+                raise paramiko.SSHException("Shockbyte server host-key fingerprint does not match the trusted value.")
+
+    with paramiko.SSHClient() as ssh:
+        ssh.set_missing_host_key_policy(VerifyPinnedHost())
+        ssh.connect(host, port=port, username=os.environ["SHOCKBYTE_SFTP_USER"],
+                    password=os.environ["SHOCKBYTE_SFTP_PASSWORD"], allow_agent=False,
+                    look_for_keys=False, timeout=15, auth_timeout=15, banner_timeout=15)
+        with ssh.open_sftp() as sftp:
+            deploy(sftp, release, stamp)
+
+
+if __name__ == "__main__":
+    main()

@@ -9,7 +9,7 @@ using Oxide.Core;
 
 namespace Oxide.Plugins
 {
-[Info("REItemStudio", "Rust Empires", "0.1.2")]
+[Info("REItemStudio", "Rust Empires", "0.2.1")]
 [Description("Links an authenticated Rust player to their Resil Item Studio account.")]
 public class REItemStudio : RustPlugin
 {
@@ -17,6 +17,7 @@ public class REItemStudio : RustPlugin
     {
         public float CopyCooldownSeconds = 3f;
         public bool RequireUsePermission = false;
+        public bool EnableEnlargedDeployables = false;
         public string ServerId = "";
         public string SiteOrigin = "";
         public string RuntimeToken = "";
@@ -66,6 +67,7 @@ public class REItemStudio : RustPlugin
             provenance = new PhoneProvenance { Wipe = wipe };
             SaveOrigins();
         }
+        LoadDeployableTools(wipe);
         phoneRegistryReady = true;
         if (provenance.RetiredMobileNumbers.Count == 0)
             return;
@@ -838,9 +840,245 @@ public class REItemStudio : RustPlugin
             });
     }
 
+    private const float MaxDeployableScale = 6f;
+    private const string DeployableScaleFile = "DeployableScales";
+    private class DeployableScaleData
+    {
+        public string Wipe = "";
+        public Dictionary<ulong, DeployableScaleRecord> Entities = new Dictionary<ulong, DeployableScaleRecord>();
+    }
+
+    private class DeployableScaleRecord
+    {
+        public string Prefab;
+        public ulong Owner;
+        public float OriginalX;
+        public float OriginalY;
+        public float OriginalZ;
+        public float Multiplier;
+    }
+
+    private DeployableScaleData deployableScales;
+    private readonly Dictionary<string, ItemDefinition> deployableCatalog =
+        new Dictionary<string, ItemDefinition>(StringComparer.Ordinal);
+
+    private string DeployablePrefab(ItemDefinition item) =>
+        item?.GetComponent<ItemModDeployable>()?.entityPrefab?.resourcePath;
+
+    private void LoadDeployableTools(string wipe)
+    {
+        deployableCatalog.Clear();
+        if (settings?.EnableEnlargedDeployables != true) return;
+        foreach (var item in ItemManager.GetItemDefinitions())
+        {
+            if (item == null || string.IsNullOrEmpty(DeployablePrefab(item)) ||
+                !Regex.IsMatch(item.shortname ?? "", @"\A[a-z0-9][a-z0-9._-]{0,99}\z"))
+                continue;
+            deployableCatalog[item.shortname] = item;
+        }
+        try
+        {
+            deployableScales = Interface.Oxide.DataFileSystem.ExistsDatafile(Name + "/" + DeployableScaleFile)
+                ? Interface.Oxide.DataFileSystem.ReadObject<DeployableScaleData>(Name + "/" + DeployableScaleFile)
+                : new DeployableScaleData { Wipe = wipe };
+            if (deployableScales == null || deployableScales.Entities == null)
+                throw new InvalidOperationException("Invalid scale data.");
+            if (deployableScales.Wipe != wipe)
+            {
+                deployableScales = new DeployableScaleData { Wipe = wipe };
+                return;
+            }
+            foreach (var entity in BaseNetworkable.serverEntities)
+            {
+                var deployable = entity as BaseEntity;
+                if (deployable == null || deployable.net == null) continue;
+                if (deployableScales.Entities.TryGetValue(deployable.net.ID.Value, out var scale) &&
+                    scale != null && scale.Multiplier >= 1f && scale.Multiplier <= MaxDeployableScale &&
+                    scale.Owner == deployable.OwnerID && scale.Prefab == deployable.PrefabName &&
+                    scale.OriginalX > 0 && scale.OriginalY > 0 && scale.OriginalZ > 0)
+                    SetEntitySize(deployable, ScaleVector(scale) * scale.Multiplier);
+            }
+        }
+        catch (Exception ex)
+        {
+            deployableScales = null;
+            PrintError("Enlarged deployables disabled: " + ex.Message);
+        }
+    }
+
+    private static Vector3 ScaleVector(DeployableScaleRecord record) =>
+        new Vector3(record.OriginalX, record.OriginalY, record.OriginalZ);
+
+    private static void SetEntitySize(BaseEntity item, Vector3 scale)
+    {
+        item.networkEntityScale = true;
+        item.transform.localScale = scale;
+        item.SendNetworkUpdateImmediate();
+    }
+
+    private bool SaveDeployableScales(Dictionary<ulong, DeployableScaleRecord> entities)
+    {
+        var next = new DeployableScaleData { Wipe = deployableScales.Wipe, Entities = entities };
+        try
+        {
+            Interface.Oxide.DataFileSystem.WriteObject(Name + "/" + DeployableScaleFile, next);
+            deployableScales = next;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            PrintError("Could not save deployable sizes: " + ex.Message);
+            return false;
+        }
+    }
+
+    private void OnEntityKill(BaseNetworkable entity)
+    {
+        if (entity == null || entity.net == null || deployableScales == null ||
+            !deployableScales.Entities.ContainsKey(entity.net.ID.Value))
+            return;
+        var next = new Dictionary<ulong, DeployableScaleRecord>(deployableScales.Entities);
+        next.Remove(entity.net.ID.Value);
+        SaveDeployableScales(next);
+    }
+
+    private void ReportDeployableCatalog(BasePlayer player)
+    {
+        if (string.IsNullOrWhiteSpace(settings.ServerId) || settings.ServerId.Length > 100)
+        {
+            SendReply(player, "Set ServerId in the REItemStudio configuration first.");
+            return;
+        }
+        var items = new List<object>();
+        foreach (var item in deployableCatalog.Values)
+        {
+            var label = item.displayName?.english;
+            if (string.IsNullOrWhiteSpace(label)) label = item.shortname;
+            if (label.Length > 120) label = label.Substring(0, 120);
+            items.Add(new { shortname = item.shortname, name = label, category = item.category.ToString() });
+        }
+        if (items.Count == 0 || items.Count > 2400)
+        {
+            SendReply(player, "No usable deployable list was found. Check the server log.");
+            return;
+        }
+        Request(player, "deployables/runtime", new { serverId = settings.ServerId, items },
+            (status, body) => SendReply(player, status == 204
+                ? "Item Studio updated with " + items.Count + " deployables."
+                : "Could not update the Item Studio deployable catalog (HTTP " + status + ")."));
+    }
+
+    private static bool HasScaleClearance(BaseEntity target, float multiplierFromCurrent)
+    {
+        var t = target.transform;
+        var bounds = target.bounds;
+        var center = t.TransformPoint(bounds.center * multiplierFromCurrent);
+        var worldScale = t.lossyScale;
+        worldScale = new Vector3(Mathf.Abs(worldScale.x), Mathf.Abs(worldScale.y), Mathf.Abs(worldScale.z));
+        var extents = Vector3.Scale(bounds.extents * multiplierFromCurrent, worldScale);
+        if (extents.x <= 0 || extents.y <= 0 || extents.z <= 0)
+            return false;
+        var inner = Vector3.Max(extents - Vector3.one * 0.025f, Vector3.one * 0.01f);
+        var mask = LayerMask.GetMask("Terrain", "World", "Construction", "Deployed", "Default");
+        foreach (var collider in Physics.OverlapBox(center, inner, t.rotation, mask, QueryTriggerInteraction.Ignore))
+            if (collider != null && !collider.transform.IsChildOf(t)) return false;
+        return true;
+    }
+
+    private void ResizeDeployable(BasePlayer player, ItemDefinition definition, string raw)
+    {
+        if (!Regex.IsMatch(raw, @"\A[1-6](?:\.[0-9]{1,2})?\z") ||
+            !float.TryParse(raw, System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out var scale) || scale < 1f || scale > MaxDeployableScale)
+        {
+            SendReply(player, "Enter a multiplier from 1 to 6 (up to two decimal places).");
+            return;
+        }
+        var target = LookAt<BaseEntity>(player);
+        if (target == null || target.IsDestroyed || target.net == null || !target.enableSaving ||
+            target.OwnerID != player.userID || !string.Equals(target.PrefabName, DeployablePrefab(definition), StringComparison.Ordinal))
+        {
+            SendReply(player, "Look at a matching deployable that you placed.");
+            return;
+        }
+        var entityId = target.net.ID.Value;
+        deployableScales.Entities.TryGetValue(entityId, out var saved);
+        if (saved != null && (saved.Owner != target.OwnerID || saved.Prefab != target.PrefabName)) saved = null;
+        var current = saved?.Multiplier ?? 1f;
+        if (Mathf.Approximately(scale, current))
+        {
+            SendReply(player, "That deployable is already at the requested size.");
+            return;
+        }
+        if (scale > current && !HasScaleClearance(target, scale / current))
+        {
+            SendReply(player, "Not enough clearance to enlarge that deployable here.");
+            return;
+        }
+        if (saved == null && deployableScales.Entities.Count >= 500)
+        {
+            SendReply(player, "This server has reached its resized deployable limit.");
+            return;
+        }
+        var original = saved == null ? target.transform.localScale : ScaleVector(saved);
+        if (original.x <= 0 || original.y <= 0 || original.z <= 0)
+        {
+            SendReply(player, "This deployable does not have supported scale information.");
+            return;
+        }
+        var next = new Dictionary<ulong, DeployableScaleRecord>(deployableScales.Entities);
+        next[entityId] = new DeployableScaleRecord
+        {
+            Prefab = target.PrefabName, Owner = target.OwnerID, OriginalX = original.x,
+            OriginalY = original.y, OriginalZ = original.z, Multiplier = scale
+        };
+        if (!SaveDeployableScales(next))
+        {
+            SendReply(player, "Could not save the new size, so the item was not resized.");
+            return;
+        }
+        SetEntitySize(target, original * scale);
+        SendReply(player, definition.displayName.english + " resized to " + raw + "×.");
+    }
+
+    private bool HandleDeployablesCommand(BasePlayer player, string[] args)
+    {
+        if (args.Length == 0 || (args[0] != "catalog" && args[0] != "give" && args[0] != "resize" &&
+            args[0] != "speaker"))
+            return false;
+
+        if (player == null || !player.IsAdmin || settings?.EnableEnlargedDeployables != true || deployableScales == null)
+        {
+            if (player != null) SendReply(player, "Enlarged deployables require an admin on an enabled build server.");
+            return true;
+        }
+        if (args[0] == "catalog" && args.Length == 1) ReportDeployableCatalog(player);
+        else if (args[0] == "speaker" && args.Length == 2 &&
+                 deployableCatalog.TryGetValue("connected.speaker", out var speaker))
+            ResizeDeployable(player, speaker, args[1]);
+        else if (args[0] == "give" && args.Length == 2 &&
+                 deployableCatalog.TryGetValue(args[1], out var toGive))
+        {
+            var item = ItemManager.CreateByName(toGive.shortname, 1);
+            if (item == null) SendReply(player, "Could not create that deployable.");
+            else if (!item.MoveToContainer(player.inventory.containerMain))
+            {
+                item.Remove();
+                SendReply(player, "Make room in your inventory and try again.");
+            }
+            else SendReply(player, "Item added. Place it normally, then look at it to resize.");
+        }
+        else if (args[0] == "resize" && args.Length == 3 &&
+                 deployableCatalog.TryGetValue(args[1], out var toResize))
+            ResizeDeployable(player, toResize, args[2]);
+        else SendReply(player, "Use /reitem catalog, /reitem give <shortname>, or /reitem resize <shortname> <size>.");
+        return true;
+    }
+
     [ChatCommand("reitem")]
     private void Media(BasePlayer player, string command, string[] args)
     {
+        if (HandleDeployablesCommand(player, args)) return;
         Guid id;
         if (args.Length != 2 || args[0] != "copy" || !Guid.TryParse(args[1], out id))
         {

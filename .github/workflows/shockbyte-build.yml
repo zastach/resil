@@ -1,0 +1,48 @@
+name: Deploy approved plugins to Shockbyte build server
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Upload to the private build server (off = dry run)
+        type: boolean
+        default: false
+  push:
+    branches: [shockbyte-build]
+    paths:
+      - rust-plugin/TalkingNpc.cs
+      - rust-plugin/REItemStudio.cs
+      - scripts/deploy-shockbyte.py
+      - .github/workflows/shockbyte-build.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shockbyte-private-build
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/shockbyte-build'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/deploy-shockbyte.py TalkingNpc.cs REItemStudio.cs
+
+  upload:
+    if: github.ref == 'refs/heads/shockbyte-build' && ((github.event_name == 'push' && (vars.SHOCKBYTE_AUTOPUSH == 'true' || contains(github.event.head_commit.message, '[shockbyte-test]'))) || (github.event_name == 'workflow_dispatch' && inputs.apply))
+    needs: verify
+    environment: shockbyte-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --disable-pip-version-check 'paramiko==4.0.0'
+      - run: python3 scripts/deploy-shockbyte.py --apply TalkingNpc.cs REItemStudio.cs
+        env:
+          SHOCKBYTE_SFTP_HOST: ${{ secrets.SHOCKBYTE_SFTP_HOST }}
+          SHOCKBYTE_SFTP_PORT: ${{ secrets.SHOCKBYTE_SFTP_PORT }}
+          SHOCKBYTE_SFTP_USER: ${{ secrets.SHOCKBYTE_SFTP_USER }}
+          SHOCKBYTE_SFTP_PASSWORD: ${{ secrets.SHOCKBYTE_SFTP_PASSWORD }}
+          SHOCKBYTE_SFTP_HOST_FINGERPRINT: ${{ secrets.SHOCKBYTE_SFTP_HOST_FINGERPRINT }}
