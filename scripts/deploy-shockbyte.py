@@ -89,6 +89,8 @@ def deploy(sftp, release, run_id, plugin_dir=REMOTE_PLUGINS, backup_root=REMOTE_
     sftp.mkdir(rollback_dir, 0o700)
     staged = {}
     applied = []
+    fallbacks = {}
+    use_atomic = True
     originals = {}
     try:
         for name, data in release.items():
@@ -108,16 +110,25 @@ def deploy(sftp, release, run_id, plugin_dir=REMOTE_PLUGINS, backup_root=REMOTE_
             tmp = f"{plugin_dir}/.{name}.{run_id}.staged"
             staged[name] = tmp
             put_verified(sftp, tmp, data)
-        # Check same-directory atomic overwrite first, before touching an active plugin.
+        # Validate the rename mechanism using disposable files before swapping any plugin.
         probe_a = f"{plugin_dir}/.{run_id}.probe-a"
         probe_b = f"{plugin_dir}/.{run_id}.probe-b"
+        use_atomic = True
         if staged:
             try:
                 put_verified(sftp, probe_a, b"a")
                 put_verified(sftp, probe_b, b"b")
-                sftp.posix_rename(probe_a, probe_b)
+                try:
+                    sftp.posix_rename(probe_a, probe_b)
+                except OSError:
+                    use_atomic = False
+                    if get_bytes(sftp, probe_a) != b"a" or get_bytes(sftp, probe_b) != b"b":
+                        raise RuntimeError("The rejected overwrite changed the rename probe")
+                    sftp.remove(probe_b)
+                    sftp.rename(probe_a, probe_b)
+                    print("Using verified standard SFTP rename with rollback copies.")
                 if get_bytes(sftp, probe_b) != b"a":
-                    raise RuntimeError("Atomic rename check failed")
+                    raise RuntimeError("Rename check failed")
             finally:
                 for path in (probe_a, probe_b):
                     try:
@@ -126,7 +137,23 @@ def deploy(sftp, release, run_id, plugin_dir=REMOTE_PLUGINS, backup_root=REMOTE_
                         pass
         for name, tmp in staged.items():
             destination = f"{plugin_dir}/{name}"
-            sftp.posix_rename(tmp, destination)
+            if use_atomic:
+                sftp.posix_rename(tmp, destination)
+            else:
+                keep = f"{plugin_dir}/.{name}.{run_id}.previous"
+                if get_bytes(sftp, destination) != originals[name]:
+                    raise RuntimeError(f"The installed plugin changed during deployment: {name}")
+                sftp.rename(destination, keep)
+                try:
+                    sftp.rename(tmp, destination)
+                except Exception:
+                    try:
+                        sftp.rename(keep, destination)
+                    except Exception:
+                        print(f"Manual recovery may be needed for {name}. Backups: {rollback_dir}",
+                              file=sys.stderr)
+                    raise
+                fallbacks[name] = keep
             applied.append(name)
             if checksum(get_bytes(sftp, destination)) != checksum(release[name]):
                 raise RuntimeError(f"Final checksum verification failed: {name}")
@@ -138,6 +165,12 @@ def deploy(sftp, release, run_id, plugin_dir=REMOTE_PLUGINS, backup_root=REMOTE_
                 destination = f"{plugin_dir}/{name}"
                 if originals[name] is None:
                     sftp.remove(destination)
+                elif not use_atomic and name in fallbacks:
+                    failed_file = f"{plugin_dir}/.{name}.{run_id}.failed"
+                    sftp.rename(destination, failed_file)
+                    sftp.rename(fallbacks[name], destination)
+                    if get_bytes(sftp, destination) != originals[name]:
+                        raise RuntimeError("Rollback checksum mismatch")
                 else:
                     recovery = f"{plugin_dir}/.{name}.{run_id}.rollback"
                     put_verified(sftp, recovery, originals[name])
@@ -157,6 +190,11 @@ def deploy(sftp, release, run_id, plugin_dir=REMOTE_PLUGINS, backup_root=REMOTE_
                 sftp.remove(path)
             except OSError:
                 pass
+    for prior in fallbacks.values():
+        try:
+            sftp.remove(prior)
+        except OSError:
+            print("A transient previous-version file could not be cleaned up.")
     if applied:
         print(f"Rollback files: {rollback_dir}")
     print("File transfer verified. Rust plugin compilation and load are not verified by SFTP.")
