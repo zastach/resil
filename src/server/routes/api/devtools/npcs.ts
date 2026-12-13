@@ -1,3 +1,4 @@
+import { definitionUsesQuestClues, QUEST_CLUES_CAPABILITY, validChoiceClues } from '@/lib/npc-quest-clues';
 import { validHeldWeapon } from '@/lib/npc-held-weapon';
 import { db } from '@/lib/db';
 import { encodeVoicePackets } from '@/server/lib/npc-voice';
@@ -68,12 +69,16 @@ export default typedPlugin(async (server) => {
     if (!secret || secret.length < 32 || req.headers.authorization !== 'Bearer ' + secret)
       return res.code(401).send({ error: 'Runtime authentication required' });
   };
-  server.get(PATH + '/runtime', { preHandler: [runtimeGuard] }, async (_req, res) => {
+  server.get(PATH + '/runtime', { preHandler: [runtimeGuard] }, async (req, res) => {
     await setup();
     const npcs = await db.execute(
       sql`SELECT id,name,definition,revision FROM resil_npc_definitions ORDER BY name`,
     );
-    return res.header('Cache-Control', 'no-store').send({ version: 1, npcs: npcs.rows });
+    const supportsClues = (req.query as { capabilities?: string })?.capabilities === QUEST_CLUES_CAPABILITY;
+    const compatible = supportsClues
+      ? npcs.rows
+      : npcs.rows.filter((row) => !definitionUsesQuestClues(row.definition));
+    return res.header('Cache-Control', 'no-store').send({ version: 1, npcs: compatible });
   });
   server.get(PATH + '/runtime/audio/:id', { preHandler: [runtimeGuard] }, async (req, res) => {
     const audioId = id.parse((req.params as { id: string }).id);
@@ -196,7 +201,8 @@ export default typedPlugin(async (server) => {
     if (Buffer.byteLength(JSON.stringify(body.definition), 'utf8') > MAX_DEFINITION_BYTES)
       return res.code(413).send({ error: 'NPC definition is too large' });
     const definition = body.definition;
-    if (!validHeldWeapon(definition.heldWeapon)) return res.code(400).send({ error: 'Invalid held weapon or skin ID' });
+    if (!validHeldWeapon(definition.heldWeapon))
+      return res.code(400).send({ error: 'Invalid held weapon or skin ID' });
     if (
       !Array.isArray(definition.dialogue) ||
       definition.dialogue.length === 0 ||
@@ -232,7 +238,14 @@ export default typedPlugin(async (server) => {
           choice.text.length > 300 ||
           choice.condition
         )
-          return res.code(400).send({ error: 'Invalid or unsupported conditional dialogue choice' });
+          return res.code(400).send({ error: 'Invalid dialogue choice or legacy condition' });
+        if (!validChoiceClues(choice))
+          return res
+            .code(400)
+            .send({
+              error:
+                'Clue IDs must be 1–80 lowercase letters, numbers, periods, underscores, or hyphens. A reply cannot require and hide on the same clue.',
+            });
         if (
           choice.next != null &&
           (typeof choice.next !== 'string' || (choice.next.length > 0 && !nodes.has(choice.next)))

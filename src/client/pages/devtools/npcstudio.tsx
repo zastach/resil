@@ -22,6 +22,7 @@ import {
 } from '@mantine/core';
 import { IconDownload, IconInfoCircle, IconPlus, IconTrash, IconUpload } from '@tabler/icons-react';
 import { heldWeaponOptions, validHeldWeapon } from '@/lib/npc-held-weapon';
+import { clueChoiceVisible, clueFields, type ChoiceClues, validChoiceClues } from '@/lib/npc-quest-clues';
 import bundledWearables from './rust-wearables.json';
 
 type Equipment = { slot: string; shortname: string; skinId: string };
@@ -35,7 +36,7 @@ type CatalogItem = {
   special?: boolean;
   conflicts?: string[];
 };
-type Choice = { text: string; next: string; condition: string };
+type Choice = { text: string; next: string; condition?: string } & ChoiceClues;
 type Node = { id: string; text: string; audio: string; choices: Choice[] };
 type Npc = {
   folderId?: string | null;
@@ -406,8 +407,10 @@ function validate(n: Npc) {
     return 'Every dialogue response needs text.';
   if (n.dialogue.some((x) => x.choices.length > 4))
     return 'Rust V1 supports at most four responses per dialogue node.';
-  if (n.dialogue.some((x) => x.choices.some((c) => c.condition.trim())))
-    return 'Conditional responses are not supported by the Rust V1 runtime.';
+  if (n.dialogue.some((x) => x.choices.some((c) => c.condition?.trim())))
+    return 'Replace legacy conditions with the clue fields.';
+  if (n.dialogue.some((x) => x.choices.some((c) => !validChoiceClues(c))))
+    return 'Use 1–80 lowercase letters, numbers, periods, underscores, or hyphens for each clue. A reply cannot require and hide on the same clue.';
   if (
     n.dialogue.some(
       (x) =>
@@ -474,6 +477,11 @@ export function Component() {
   };
   const [notice, setNotice] = useState('');
   const [previewNode, setPreviewNode] = useState<string | null>(null);
+  const [previewClues, setPreviewClues] = useState<Set<string>>(() => new Set());
+  const startPreview = () => {
+    setPreviewClues(new Set());
+    setPreviewNode('start');
+  };
   const [acknowledgeConflicts, setAcknowledgeConflicts] = useState(false);
   const [catalog, setCatalog] = useState<CatalogItem[]>(() => {
     const custom = readCatalog();
@@ -1228,7 +1236,7 @@ export function Component() {
             </Group>
             <Text size='sm' c='dimmed'>
               Start node is the entry point. Responses connect to other nodes; a blank destination ends the
-              conversation. Conditions are reserved for future runtime evaluation.
+              conversation. Use the same clue ID to record it on one NPC and require it on another.
             </Text>
             <SimpleGrid cols={{ base: 1, md: 2 }}>
               {draft.dialogue.map((node, i) => (
@@ -1311,17 +1319,24 @@ export function Component() {
                               <IconTrash size={15} />
                             </Button>
                           </Group>
-                          <TextInput
-                            label='Condition (reserved)'
-                            value={choice.condition || ''}
-                            onChange={(e) =>
-                              updateNode(i, {
-                                choices: node.choices.map((c, k) =>
-                                  k === j ? { ...c, condition: e.currentTarget.value } : c,
-                                ),
-                              })
-                            }
-                          />
+                          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing='xs'>
+                            {clueFields.map(({ key, label }) => (
+                              <TextInput
+                                key={key}
+                                label={label}
+                                placeholder='case.ledger'
+                                maxLength={80}
+                                value={choice[key] || ''}
+                                onChange={(e) =>
+                                  updateNode(i, {
+                                    choices: node.choices.map((c, k) =>
+                                      k === j ? { ...c, [key]: e.currentTarget.value } : c,
+                                    ),
+                                  })
+                                }
+                              />
+                            ))}
+                          </SimpleGrid>
                         </Stack>
                       </Card>
                     ))}
@@ -1346,7 +1361,7 @@ export function Component() {
               <Stack gap='xs'>
                 <Group justify='space-between'>
                   <Text fw={600}>NPC conversation preview</Text>
-                  <Button size='xs' variant='light' onClick={() => setPreviewNode('start')}>
+                  <Button size='xs' variant='light' onClick={startPreview}>
                     Restart conversation
                   </Button>
                 </Group>
@@ -1355,10 +1370,12 @@ export function Component() {
                   line.
                 </Text>
                 {previewNode === null ? (
-                  <Button onClick={() => setPreviewNode('start')}>Start test conversation</Button>
+                  <Button onClick={startPreview}>Start test conversation</Button>
                 ) : (
                   (() => {
                     const node = draft.dialogue.find((n) => n.id === previewNode);
+                    const visibleChoices =
+                      node?.choices.filter((choice) => clueChoiceVisible(choice, previewClues)) || [];
                     return node ? (
                       <Stack gap='xs'>
                         <Badge>{node.id}</Badge>
@@ -1375,12 +1392,18 @@ export function Component() {
                               style={{ width: '100%' }}
                             />
                           )}
-                        {node.choices.length ? (
-                          node.choices.map((choice, i) => (
+                        {visibleChoices.length ? (
+                          visibleChoices.map((choice, i) => (
                             <Button
                               key={i}
                               variant='light'
-                              onClick={() => setPreviewNode(choice.next || null)}
+                              onClick={() => {
+                                if (choice.grantsClue) {
+                                  const clue = choice.grantsClue;
+                                  setPreviewClues((previous) => new Set([...previous, clue]));
+                                }
+                                setPreviewNode(choice.next || null);
+                              }}
                             >
                               You: {choice.text || 'Unnamed response'}
                             </Button>
