@@ -15,6 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 PLUGINS = {"TalkingNpc.cs", "REItemStudio.cs"}
 REMOTE_PLUGINS = "oxide/plugins"
 REMOTE_BACKUPS = "oxide/re-deploy-backups"
+EXPECTED_SERVER_LABEL_HASH = "4089c3290b51d95bdb63fc70e01763ccc0f7c6d3892c503ffcba7ca6641ebb40"
 
 
 def resolve(names):
@@ -53,10 +54,37 @@ def make_dir(sftp, path):
         sftp.stat(path)
 
 
-def deploy(sftp, release, run_id):
-    sftp.stat(REMOTE_PLUGINS)
-    make_dir(sftp, REMOTE_BACKUPS)
-    rollback_dir = f"{REMOTE_BACKUPS}/{run_id}"
+def confirm_target(sftp):
+    candidates = []
+    for entry in sftp.listdir("/"):
+        match = re.fullmatch(r"(\d+)\. (.+)", entry)
+        label = match[2] if match else entry
+        if not hmac.compare_digest(checksum(label.encode()), EXPECTED_SERVER_LABEL_HASH):
+            continue
+        if "/" in entry or "\x00" in entry:
+            continue
+        candidates.append("/" + entry)
+        if match:
+            candidates.append("/" + match[1])
+    if not candidates:
+        raise RuntimeError("The approved build server is not listed in the SFTP root.")
+    if len(candidates) > 2:
+        raise RuntimeError("The build server display name matched multiple folders.")
+    for base in candidates:
+        try:
+            for name in sorted(PLUGINS):
+                sftp.stat(f"{base}/{REMOTE_PLUGINS}/{name}")
+        except OSError:
+            continue
+        print("Matched the approved build server and both installed plugin files.")
+        return f"{base}/{REMOTE_PLUGINS}", f"{base}/{REMOTE_BACKUPS}"
+    raise RuntimeError("The build server matched, but neither displayed SFTP path exposed both installed plugins.")
+
+
+def deploy(sftp, release, run_id, plugin_dir=REMOTE_PLUGINS, backup_root=REMOTE_BACKUPS):
+    sftp.stat(plugin_dir)
+    make_dir(sftp, backup_root)
+    rollback_dir = f"{backup_root}/{run_id}"
     # No sharing or reuse of a backup directory across deployments.
     sftp.mkdir(rollback_dir, 0o700)
     staged = {}
@@ -64,7 +92,7 @@ def deploy(sftp, release, run_id):
     originals = {}
     try:
         for name, data in release.items():
-            destination = f"{REMOTE_PLUGINS}/{name}"
+            destination = f"{plugin_dir}/{name}"
             try:
                 original = get_bytes(sftp, destination)
             except OSError as err:
@@ -77,12 +105,12 @@ def deploy(sftp, release, run_id):
                 continue
             if original is not None:
                 put_verified(sftp, f"{rollback_dir}/{name}.bak", original)
-            tmp = f"{REMOTE_PLUGINS}/.{name}.{run_id}.staged"
+            tmp = f"{plugin_dir}/.{name}.{run_id}.staged"
             staged[name] = tmp
             put_verified(sftp, tmp, data)
         # Check same-directory atomic overwrite first, before touching an active plugin.
-        probe_a = f"{REMOTE_PLUGINS}/.{run_id}.probe-a"
-        probe_b = f"{REMOTE_PLUGINS}/.{run_id}.probe-b"
+        probe_a = f"{plugin_dir}/.{run_id}.probe-a"
+        probe_b = f"{plugin_dir}/.{run_id}.probe-b"
         if staged:
             try:
                 put_verified(sftp, probe_a, b"a")
@@ -97,7 +125,7 @@ def deploy(sftp, release, run_id):
                     except OSError:
                         pass
         for name, tmp in staged.items():
-            destination = f"{REMOTE_PLUGINS}/{name}"
+            destination = f"{plugin_dir}/{name}"
             sftp.posix_rename(tmp, destination)
             applied.append(name)
             if checksum(get_bytes(sftp, destination)) != checksum(release[name]):
@@ -107,11 +135,11 @@ def deploy(sftp, release, run_id):
         incomplete = []
         for name in reversed(applied):
             try:
-                destination = f"{REMOTE_PLUGINS}/{name}"
+                destination = f"{plugin_dir}/{name}"
                 if originals[name] is None:
                     sftp.remove(destination)
                 else:
-                    recovery = f"{REMOTE_PLUGINS}/.{name}.{run_id}.rollback"
+                    recovery = f"{plugin_dir}/.{name}.{run_id}.rollback"
                     put_verified(sftp, recovery, originals[name])
                     sftp.posix_rename(recovery, destination)
                     if get_bytes(sftp, destination) != originals[name]:
@@ -166,7 +194,7 @@ def main():
                     password=os.environ["SHOCKBYTE_SFTP_PASSWORD"], allow_agent=False,
                     look_for_keys=False, timeout=15, auth_timeout=15, banner_timeout=15)
         with ssh.open_sftp() as sftp:
-            deploy(sftp, release, stamp)
+            deploy(sftp, release, stamp, *confirm_target(sftp))
 
 
 if __name__ == "__main__":
