@@ -10,6 +10,7 @@ import {
   Stack,
   Text,
   TextInput,
+  Textarea,
   Title,
 } from '@mantine/core';
 import { Link } from 'react-router-dom';
@@ -49,26 +50,44 @@ export function Component() {
       .finally(() => setBusy(false));
   }, []);
 
-  function open(quest: Quest | null, example = false) {
+  function open(quest: Quest | null) {
     if (dirty && !window.confirm('Discard the unsaved changes to this quest?')) return;
     setSelected(quest);
-    setDraft(
-      quest
-        ? { title: quest.title, objectives: quest.objectives }
-        : example
-          ? {
-              title: 'Hold Three',
-              objectives: [
-                'Interview the witness',
-                'Question the night dispatcher',
-                'Investigate Hold Three',
-              ].map((title) => ({ title, target: null })),
-            }
-          : blankQuest(),
-    );
+    setDraft(quest ? { title: quest.title, objectives: quest.objectives } : blankQuest());
     setChosenNpc({});
-    setDirty(example);
+    setDirty(false);
     setMessage(null);
+  }
+  async function loadExample() {
+    if (dirty && !window.confirm('Discard the unsaved changes to this quest?')) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const {
+        quest,
+        npcs: created,
+        reused,
+      } = await request<{ quest: Quest; npcs: NpcQuestSource[]; reused: boolean }>('/quests/example', 'POST');
+      setQuests((previous) => [quest, ...previous.filter((item) => item.id !== quest.id)]);
+      setNpcs((previous) => [
+        ...previous.filter((npc) => !created.some((item) => item.id === npc.id)),
+        ...created,
+      ]);
+      setSelected(quest);
+      setDraft({ title: quest.title, objectives: quest.objectives });
+      setChosenNpc({});
+      setDirty(false);
+      setMessage({
+        text: reused
+          ? 'Opened the existing test quest.'
+          : 'Saved a test draft with two linked NPCs. Nothing has been published.',
+        error: false,
+      });
+    } catch (e) {
+      setMessage({ text: (e as Error).message, error: true });
+    } finally {
+      setBusy(false);
+    }
   }
   function change(next: QuestDraft) {
     setDraft(next);
@@ -80,6 +99,13 @@ export function Component() {
   function move(index: number, offset: number) {
     const objectives = [...draft.objectives];
     const to = index + offset;
+    if (
+      (to === 0 && objectives[index].kind === 'inspect') ||
+      (index === 0 && objectives[to].kind === 'inspect')
+    ) {
+      setMessage({ text: 'The first objective must be an NPC reply.', error: true });
+      return;
+    }
     [objectives[index], objectives[to]] = [objectives[to], objectives[index]];
     setChosenNpc({});
     change({ ...draft, objectives });
@@ -131,8 +157,8 @@ export function Component() {
           <Title order={2} size='h4'>
             Quests
           </Title>
-          <Button variant='subtle' size='sm' disabled={busy} onClick={() => open(null, true)}>
-            Start from the Hold Three example
+          <Button variant='subtle' size='sm' disabled={busy} onClick={() => void loadExample()}>
+            Open the Missing Delivery test
           </Button>
           {quests.length === 0 && (
             <Text c='dimmed' size='sm'>
@@ -174,7 +200,7 @@ export function Component() {
             </Button>
           </Group>
           <Text size='sm' c='dimmed'>
-            Objectives advance in order. The first linked reply starts the quest; the last one completes it.
+            Objectives advance in order. Start with an NPC reply, then add dialogue or in-world searches.
           </Text>
           {draft.objectives.map((obj, i) => {
             const npcId = chosenNpc[i] ?? obj.target?.npcId ?? '';
@@ -196,30 +222,64 @@ export function Component() {
                     onChange={(e) => objectiveAt(i, { title: e.currentTarget.value })}
                   />
                   <Select
-                    label='NPC'
-                    searchable
-                    disabled={locked}
-                    data={npcs.map((n) => ({ value: n.id, label: n.name + ' (' + n.id + ')' }))}
-                    value={npcId || null}
-                    onChange={(v) => {
-                      setChosenNpc((p) => ({ ...p, [i]: v ?? '' }));
-                      objectiveAt(i, { target: null });
+                    label='Objective type'
+                    disabled={locked || i === 0}
+                    allowDeselect={false}
+                    data={[
+                      { value: 'dialogue', label: 'NPC reply' },
+                      { value: 'inspect', label: 'Search a container' },
+                    ]}
+                    value={obj.kind || 'dialogue'}
+                    onChange={(value) => {
+                      if (value === 'dialogue' || value === 'inspect')
+                        objectiveAt(i, { kind: value, target: null, discovery: '' });
                     }}
                   />
-                  <Select
-                    label='Reply that completes this objective'
-                    searchable
-                    disabled={locked || !npcId}
-                    data={replies.map((r) => ({ value: replyKey(r), label: r.nodeId + ' · ' + r.reply }))}
-                    value={obj.target ? replyKey(obj.target) : null}
-                    onChange={(v) =>
-                      objectiveAt(i, { target: replies.find((r) => replyKey(r) === v) ?? null })
-                    }
-                  />
-                  {obj.target && !replies.some((r) => replyKey(r) === replyKey(obj.target!)) && (
-                    <Text c='orange' size='sm'>
-                      This reply is no longer available: {obj.target.reply}
-                    </Text>
+                  {obj.kind === 'inspect' ? (
+                    <>
+                      <Textarea
+                        label='Evidence found'
+                        maxLength={240}
+                        disabled={locked}
+                        value={obj.discovery || ''}
+                        onChange={(e) => objectiveAt(i, { discovery: e.currentTarget.value })}
+                      />
+                      {selected?.published && (
+                        <Text size='sm'>
+                          After syncing, look at the Rust container and run{' '}
+                          <code>{'/queststudio bind ' + selected.id + ' ' + (i + 1)}</code>.
+                        </Text>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <Select
+                        label='NPC'
+                        searchable
+                        disabled={locked}
+                        data={npcs.map((n) => ({ value: n.id, label: n.name + ' (' + n.id + ')' }))}
+                        value={npcId || null}
+                        onChange={(v) => {
+                          setChosenNpc((p) => ({ ...p, [i]: v ?? '' }));
+                          objectiveAt(i, { target: null });
+                        }}
+                      />
+                      <Select
+                        label='Reply that completes this objective'
+                        searchable
+                        disabled={locked || !npcId}
+                        data={replies.map((r) => ({ value: replyKey(r), label: r.nodeId + ' · ' + r.reply }))}
+                        value={obj.target ? replyKey(obj.target) : null}
+                        onChange={(v) =>
+                          objectiveAt(i, { target: replies.find((r) => replyKey(r) === v) ?? null })
+                        }
+                      />
+                      {obj.target && !replies.some((r) => replyKey(r) === replyKey(obj.target!)) && (
+                        <Text c='orange' size='sm'>
+                          This reply is no longer available: {obj.target.reply}
+                        </Text>
+                      )}
+                    </>
                   )}
                   {!selected?.published && (
                     <Group gap='xs'>
@@ -243,7 +303,11 @@ export function Component() {
                         size='compact-xs'
                         variant='subtle'
                         color='red'
-                        disabled={busy || draft.objectives.length === 1}
+                        disabled={
+                          busy ||
+                          draft.objectives.length === 1 ||
+                          (i === 0 && draft.objectives[1]?.kind === 'inspect')
+                        }
                         onClick={() => {
                           setChosenNpc({});
                           change({ ...draft, objectives: draft.objectives.filter((_, j) => i !== j) });
@@ -271,7 +335,12 @@ export function Component() {
               </Button>
               <Button
                 color='teal'
-                disabled={locked || !selected || dirty || !draft.objectives.every((o) => o.target)}
+                disabled={
+                  locked ||
+                  !selected ||
+                  dirty ||
+                  !draft.objectives.every((o) => (o.kind === 'inspect' ? !!o.discovery?.trim() : !!o.target))
+                }
                 onClick={() => {
                   if (
                     window.confirm(

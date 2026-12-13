@@ -1,10 +1,13 @@
 import {
   exactReply,
+  missingDeliveryExample,
+  MISSING_DELIVERY_TEST_ID,
   publishError,
+  QUEST_INSPECT_CAPABILITY,
   QUEST_STAGES_CAPABILITY,
+  questFeed,
   questDraft,
   questId,
-  runtimeQuestManifest,
   type NpcQuestSource,
   type Quest,
   type QuestDraft,
@@ -105,6 +108,32 @@ export default typedPlugin(async (server) => {
     await setup();
     return res.send({ quests: await listQuests(db) });
   });
+  server.post(PATH + '/quests/example', { preHandler: [guard] }, async (req, res) => {
+    await setup();
+    const result = await db.transaction(async (tx) => {
+      await questLock(tx);
+      const existing = (await listQuests(tx)).find((quest) => quest.id === MISSING_DELIVERY_TEST_ID);
+      if (existing) return { quest: existing, npcs: [], reused: true };
+      const { draft, npcs } = missingDeliveryExample();
+      const storedNpcs = (await fetchNpcRows(tx)).rows;
+      if (storedNpcs.length + npcs.length > MAX_NPCS) return { error: 'NPC library limit reached.' };
+      if (storedNpcs.some((old) => npcs.some((npc) => npc.id === old.id)))
+        return { error: 'An NPC already uses a test ID.' };
+      for (const npc of npcs)
+        await tx.execute(sql`INSERT INTO resil_npc_definitions(id,name,definition,created_by,updated_by)
+          VALUES (${npc.id},${npc.name},${JSON.stringify(npc.definition)}::jsonb,${req.user.username},${req.user.username})`);
+      await tx.execute(sql`INSERT INTO resil_quests(id,definition)
+        VALUES (${MISSING_DELIVERY_TEST_ID},${JSON.stringify(draft)}::jsonb)`);
+      return {
+        quest: { ...draft, id: MISSING_DELIVERY_TEST_ID, revision: 1, published: false },
+        npcs,
+        reused: false,
+      };
+    });
+    return 'error' in result
+      ? res.code(409).send({ error: result.error })
+      : res.code(result.reused ? 200 : 201).send(result);
+  });
   server.post(PATH + '/quests', { preHandler: [guard] }, async (req, res) => {
     const parsed = questDraft.safeParse(req.body);
     if (!parsed.success) return res.code(400).send({ error: 'Give the quest and each objective a name.' });
@@ -173,15 +202,15 @@ export default typedPlugin(async (server) => {
       const npcs = (await fetchNpcRows(tx)).rows as unknown as NpcQuestSource[];
       const quests = await listQuests(tx, true);
       const capability = (req.query as { capabilities?: string })?.capabilities;
-      if (capability === QUEST_STAGES_CAPABILITY) return runtimeQuestManifest(npcs, quests);
-      const questNpcs = new Set(quests.flatMap((q) => q.objectives.map((o) => o.target?.npcId)));
-      return {
-        npcs: npcs.filter(
-          (npc) =>
-            !questNpcs.has(npc.id) &&
-            (capability === QUEST_CLUES_CAPABILITY || !definitionUsesQuestClues(npc.definition)),
-        ),
-      };
+      const supportedClues =
+        capability === QUEST_STAGES_CAPABILITY ||
+        capability === QUEST_INSPECT_CAPABILITY ||
+        capability === QUEST_CLUES_CAPABILITY;
+      return questFeed(
+        supportedClues ? npcs : npcs.filter((npc) => !definitionUsesQuestClues(npc.definition)),
+        quests,
+        capability,
+      );
     });
     return res.header('Cache-Control', 'no-store').send({ version: 1, ...feed });
   });

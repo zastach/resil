@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   publishError,
+  missingDeliveryExample,
+  questFeed,
+  QUEST_INSPECT_CAPABILITY,
+  QUEST_STAGES_CAPABILITY,
   questDraft,
   runtimeQuestManifest,
   type NpcQuestSource,
@@ -64,4 +68,75 @@ test('does not accept legacy clue logic or let NPC payloads invent quest binding
   dirty[0].definition.dialogue![0].choices[1].questStep = 0;
   assert.match(publishError(quest, dirty, [])!, /legacy clue/);
   assert.equal(runtimeQuestManifest(dirty, []).npcs[0].definition.dialogue![0].choices[1].questId, undefined);
+});
+
+const evidenceQuest: Quest = {
+  ...quest,
+  objectives: [
+    quest.objectives[0],
+    {
+      title: 'Search Hold Three',
+      kind: 'inspect',
+      target: null,
+      discovery: 'The night dispatcher signed the slip.',
+    },
+    quest.objectives[2],
+  ],
+};
+
+test('a container report is a distinct step, not a fake NPC reply', () => {
+  assert(questDraft.safeParse(evidenceQuest).success);
+  assert.equal(publishError(evidenceQuest, npcs, []), undefined);
+  const feed = questFeed(npcs, [evidenceQuest], QUEST_INSPECT_CAPABILITY);
+  assert('quests' in feed && feed.quests);
+  assert.deepEqual(feed.quests[0].inspections, [
+    { step: 1, discovery: 'The night dispatcher signed the slip.' },
+  ]);
+  assert.equal(feed.npcs[2].definition.dialogue![0].choices[0].questStep, 2);
+});
+
+test('world searches need evidence, can never also target dialogue, and cannot start a quest', () => {
+  const search = evidenceQuest.objectives[1];
+  for (const [objectives, pattern] of [
+    [[search], /Start the quest/],
+    [[quest.objectives[0], { ...search, discovery: '' }], /needs the evidence/],
+    [[quest.objectives[0], { ...search, target: quest.objectives[1].target }], /must not also link/],
+  ] as const) {
+    assert.match(publishError({ ...evidenceQuest, objectives: [...objectives] }, npcs, [])!, pattern);
+  }
+});
+
+test('older plugins receive ordinary replies; a dialogue-only quest on the same NPC still works', () => {
+  const dialogueOnly: Quest = {
+    ...quest,
+    id: 'q-second',
+    objectives: [
+      { title: 'Leave an answer', target: { npcId: npcs[0].id, nodeId: 'start', reply: 'Leave' } },
+    ],
+  };
+  const legacy = questFeed(npcs, [evidenceQuest, dialogueOnly], QUEST_STAGES_CAPABILITY);
+  assert('quests' in legacy && legacy.quests);
+  assert.deepEqual(
+    legacy.quests.map((q) => q.id),
+    ['q-second'],
+  );
+  assert.deepEqual(
+    legacy.npcs[0].definition.dialogue![0].choices.map((c) => c.text),
+    ['Leave'],
+  );
+  assert.equal(legacy.npcs[0].definition.dialogue![0].choices[0].questId, 'q-second');
+  assert.equal(npcs[0].definition.dialogue![0].choices.length, 2);
+});
+
+test('the missing-delivery example links its two prewritten characters around a real search step', () => {
+  const { draft, npcs: actors } = missingDeliveryExample();
+  assert(questDraft.safeParse(draft).success);
+  assert.equal(publishError(draft, actors, []), undefined);
+  assert.equal(draft.objectives.length, 3);
+  assert.equal(draft.objectives[1].kind, 'inspect');
+  assert.match(draft.objectives[1].discovery!, /Warehouse 2/);
+  assert.notEqual(draft.objectives[0].target?.npcId, draft.objectives[2].target?.npcId);
+  assert(
+    actors.every((actor) => actor.definition.dialogue?.some((node) => node.id === 'answer' && node.text)),
+  );
 });
