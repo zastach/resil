@@ -12,7 +12,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-PLUGINS = {"TalkingNpc.cs", "REItemStudio.cs"}
+TARGET_SENTINELS = {"TalkingNpc.cs", "REItemStudio.cs"}
+PLUGINS = TARGET_SENTINELS | {"RECinematicStudio.cs"}
 REMOTE_PLUGINS = "oxide/plugins"
 REMOTE_BACKUPS = "oxide/re-deploy-backups"
 EXPECTED_SERVER_LABEL_HASH = "4089c3290b51d95bdb63fc70e01763ccc0f7c6d3892c503ffcba7ca6641ebb40"
@@ -72,7 +73,7 @@ def confirm_target(sftp):
         raise RuntimeError("The build server display name matched multiple folders.")
     for base in candidates:
         try:
-            for name in sorted(PLUGINS):
+            for name in sorted(TARGET_SENTINELS):
                 sftp.stat(f"{base}/{REMOTE_PLUGINS}/{name}")
         except OSError:
             continue
@@ -139,6 +140,9 @@ def deploy(sftp, release, run_id, plugin_dir=REMOTE_PLUGINS, backup_root=REMOTE_
             destination = f"{plugin_dir}/{name}"
             if use_atomic:
                 sftp.posix_rename(tmp, destination)
+            elif originals[name] is None:
+                # Standard SFTP rename must fail if a destination appeared concurrently.
+                sftp.rename(tmp, destination)
             else:
                 keep = f"{plugin_dir}/.{name}.{run_id}.previous"
                 if get_bytes(sftp, destination) != originals[name]:
