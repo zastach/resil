@@ -6,7 +6,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.1.0")]
+    [Info("RECinematicStudio", "Rust Empires", "0.1.1")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -140,12 +140,12 @@ namespace Oxide.Plugins
             });
         }
 
-        [ChatCommand("cinematic")]
+        [ChatCommand("scene")]
         private void Cmd(BasePlayer player, string command, string[] args)
         {
             if (player == null || !player.IsAdmin) return;
             if (args.Length == 0) {
-                SendReply(player, "/cinematic list | mark <name> | bindrf | dry <scene> | live <scene> CONFIRM | stop");
+                SendReply(player, "/scene list | mark <name> | bindrf | dry <scene> | live <scene> CONFIRM | stop");
                 return;
             }
             if (args[0] == "stop") { Stop(); SendReply(player, "Stopped."); return; }
@@ -185,7 +185,7 @@ namespace Oxide.Plugins
                 SendReply(player, live ? "Live scene started." : "Dry run started; inspect server console.");
                 return;
             }
-            SendReply(player, "Unknown command. Use /cinematic.");
+            SendReply(player, "Unknown command. Use /scene.");
         }
     }
 }
