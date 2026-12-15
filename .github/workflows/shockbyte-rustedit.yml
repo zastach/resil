@@ -1,0 +1,30 @@
+name: One-time RustEdit 2.0.15 update
+on:
+  push:
+    branches: [shockbyte-build]
+    paths:
+      - scripts/update-rustedit-2.0.15.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shockbyte-private-build
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.event.head_commit.message == 'Update RustEdit extension to 2.0.15 on stopped build server'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: shockbyte-build
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --disable-pip-version-check 'paramiko==4.0.0'
+      - run: python3 scripts/update-rustedit-2.0.15.py
+        env:
+          SHOCKBYTE_SFTP_HOST: sftp.shockbyte.was1.shockbyte.host
+          SHOCKBYTE_SFTP_PORT: '2222'
+          SHOCKBYTE_SFTP_USER: ${{ secrets.SHOCKBYTE_SFTP_USER }}
+          SHOCKBYTE_SFTP_PASSWORD: ${{ secrets.SHOCKBYTE_SFTP_PASSWORD }}
+          SHOCKBYTE_SFTP_HOST_FINGERPRINT: ${{ secrets.SHOCKBYTE_SFTP_HOST_FINGERPRINT }}
