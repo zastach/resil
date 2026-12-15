@@ -34,7 +34,7 @@ test('Item Studio routes enforce ownership and lifecycle rules with a migrated d
     else process.env.RESIL_ITEM_RUNTIME_TOKEN = previousToken;
   });
   await pg.exec(
-    "CREATE TABLE \"User\"(id text PRIMARY KEY,role text); INSERT INTO \"User\" VALUES ('a','USER'),('b','SUPERADMIN')",
+    "CREATE TABLE \"User\"(id text PRIMARY KEY,role text); INSERT INTO \"User\" VALUES ('a','USER'),('b','SUPERADMIN'),('c','ADMIN')",
   );
   await pg.exec(
     'CREATE TABLE "Folder"(id text PRIMARY KEY,"userId" text REFERENCES "User"(id),name text,"parentId" text,"createdAt" timestamptz,"updatedAt" timestamptz)',
@@ -47,14 +47,18 @@ test('Item Studio routes enforce ownership and lifecycle rules with a migrated d
       route.preHandler = [
         async (req, res) => {
           const id = req.headers['x-fixture'];
-          if (id !== 'a' && id !== 'b') return res.code(401).send();
-          req.user = { id, role: id === 'a' ? 'USER' : 'SUPERADMIN' } as typeof req.user;
+          if (id !== 'a' && id !== 'b' && id !== 'c') return res.code(401).send();
+          req.user = {
+            id,
+            role: id === 'a' ? 'USER' : id === 'b' ? 'SUPERADMIN' : 'ADMIN',
+          } as typeof req.user;
         },
       ];
   });
   for (const plugin of [studio, phones, keys, runtime, album, media, admin]) await app.register(plugin);
   const first = '76561198000000001',
-    second = '76561198000000002';
+    second = '76561198000000002',
+    third = '76561198000000003';
   async function call(
     method: 'GET' | 'POST' | 'DELETE',
     path: string,
@@ -72,6 +76,7 @@ test('Item Studio routes enforce ownership and lifecycle rules with a migrated d
   for (const [user, steamId] of [
     ['a', first],
     ['b', second],
+    ['c', third],
   ]) {
     const { code } = (await call('POST', '/link', user)).json();
     await call('POST', '/runtime/link', 'guest', { steamId, code }, 401);
@@ -111,7 +116,15 @@ test('Item Studio routes enforce ownership and lifecycle rules with a migrated d
   const key = (await call('POST', '/keys', 'a', { label: 'Puzzle' }, 201)).json();
   await call('POST', '/keys/runtime', 'runtime', { steamId: second, code: key.code }, 404);
   await call('POST', '/keys/runtime', 'runtime', { steamId: first, code: key.code });
-  await call('GET', '/admin', 'a', undefined, 403);
+  for (const [user, privileged] of [
+    ['a', false],
+    ['b', true],
+    ['c', true],
+  ] as const) {
+    assert.equal((await call('GET', '', user)).json().admin, privileged);
+    await call('GET', '/admin', user, undefined, privileged ? 200 : 403);
+  }
+  await call('POST', '/keys', 'c', { label: 'Admin exact key', code: 16 }, 201);
   const photo = {
     title: 'Lobby',
     data: (
@@ -121,6 +134,7 @@ test('Item Studio routes enforce ownership and lifecycle rules with a migrated d
     ).toString('base64'),
   };
   await call('POST', '/media/import', 'a', photo, 403);
+  await call('POST', '/media/import', 'c', photo, 201);
   const { id } = (await call('POST', '/media/camera', 'runtime', { steamId: first, ...photo }, 201)).json();
   await call('GET', '/media/' + id, 'b', undefined, 404);
   await call('POST', '/media/runtime', 'runtime', { id, steamId: second }, 404);
@@ -184,4 +198,29 @@ test('Item Studio routes enforce ownership and lifecycle rules with a migrated d
     })
   ).json();
   assert.deepEqual(result.item, { kind: 'key', code: 32 });
+  const adminCollection = (
+    await call(
+      'POST',
+      '/admin/collections',
+      'c',
+      { name: 'Admin puzzle', entries: [{ kind: 'key', code: 16 }] },
+      201,
+    )
+  ).json();
+  await call(
+    'POST',
+    '/admin/runtime',
+    'runtime',
+    { actor: second, recipient: first, id: adminCollection.id, index: 0 },
+    404,
+  );
+  const adminResult = await call('POST', '/admin/runtime', 'runtime', {
+    actor: third,
+    recipient: first,
+    id: adminCollection.id,
+    index: 0,
+  });
+  assert.deepEqual(adminResult.json().item, { kind: 'key', code: 16 });
+  await call('POST', '/admin/override', 'runtime', { actor: third, number: 12345678, entity: '1' }, 204);
+  await call('POST', '/admin/override', 'runtime', { actor: first, number: 12345678, entity: '1' }, 403);
 });

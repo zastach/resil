@@ -1,3 +1,4 @@
+import { isAdministrator } from '@/lib/role';
 import { runtimeGuard } from '@/server/lib/item-studio/runtime';
 import { db } from '@/lib/db';
 import { userMiddleware } from '@/server/middleware/user';
@@ -19,7 +20,7 @@ export default typedPlugin(async (server) => {
     );
     return res
       .header('Cache-Control', 'no-store')
-      .send({ steamId: result.rows[0]?.steam_id ?? null, admin: req.user.role === 'SUPERADMIN' });
+      .send({ steamId: result.rows[0]?.steam_id ?? null, admin: isAdministrator(req.user.role) });
   });
 
   server.post(PATH + '/link', { preHandler: [userMiddleware] }, async (req, res) => {

@@ -1,3 +1,4 @@
+import { isAdministrator } from '@/lib/role';
 import { mediaLimitBytes } from '@/server/lib/item-studio/limits';
 import { randomUUID } from 'node:crypto';
 import { db } from '@/lib/db';
@@ -123,7 +124,7 @@ export default typedPlugin(async (server) => {
     return id ? res.code(201).send({ id }) : res.code(409).send();
   });
   server.post(PATH + '/import', { ...auth, bodyLimit: 2000000 }, async (req, res) => {
-    if (req.user.role !== 'SUPERADMIN') return res.code(403).send();
+    if (!isAdministrator(req.user.role)) return res.code(403).send();
     const parsed = mediaInput.safeParse(req.body);
     if (!parsed.success) return res.code(400).send();
     let bytes: Buffer;

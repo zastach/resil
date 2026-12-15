@@ -1,3 +1,4 @@
+import { isAdministrator } from '@/lib/role';
 import { config } from '@/lib/config';
 import { userMiddleware } from '@/server/middleware/user';
 import typedPlugin from '@/server/typedPlugin';
@@ -17,7 +18,7 @@ let uploading = false;
 
 async function admin(req: FastifyRequest, res: FastifyReply) {
   await userMiddleware(req, res);
-  if (req.user.role !== 'SUPERADMIN') return res.code(403).send({ error: 'Administrator access required' });
+  if (!isAdministrator(req.user.role)) return res.code(403).send({ error: 'Administrator access required' });
 }
 
 function directory() {

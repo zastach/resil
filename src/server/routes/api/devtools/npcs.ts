@@ -1,3 +1,4 @@
+import { isAdministrator } from '@/lib/role';
 import {
   exactReply,
   missingDeliveryExample,
@@ -51,7 +52,7 @@ const guard = async (
   res: Parameters<typeof authenticateUser>[1],
 ) => {
   await authenticateUser(req, res);
-  if (req.user?.role !== 'SUPERADMIN') return res.code(403).send({ error: 'Administrator access required' });
+  if (!isAdministrator(req.user?.role)) return res.code(403).send({ error: 'Administrator access required' });
 };
 let initialized: Promise<void> | undefined;
 function setup() {

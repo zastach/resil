@@ -1,3 +1,4 @@
+import { isAdministrator } from '@/lib/role';
 import { linkedDiscordRole } from '@/server/middleware/discord-roles';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { panelRule, requiredVotes, type PanelRule } from '@/lib/raids/panel';
@@ -80,7 +81,7 @@ type Req = Parameters<typeof authenticateUser>[0];
 type Res = Parameters<typeof authenticateUser>[1];
 const adminOnly = async (req: Req, res: Res) => {
   await authenticateUser(req, res);
-  if (req.user.role !== 'SUPERADMIN') return res.code(403).send({ error: 'Site administrator required' });
+  if (!isAdministrator(req.user.role)) return res.code(403).send({ error: 'Site administrator required' });
 };
 const machine = (access: 'READ' | 'PUBLISH') => async (req: Req, res: Res) => {
   const token = process.env['RESIL_RAID_' + access + '_TOKEN'];
@@ -198,7 +199,7 @@ function addActivity(event: {
 }
 
 async function activityScope(user: Req['user']) {
-  const admin = user.role === 'SUPERADMIN';
+  const admin = isAdministrator(user.role);
   const policy = (await db.execute(policyQuery)).rows[0];
   const reviewer = await panelRoster(String(policy.discordRole))
     .then((members) => members.some((member) => member.id === user.id))
@@ -288,7 +289,7 @@ export default typedPlugin(async (server) => {
     const members = await panelRoster(String(policy.discordRole)).catch(() => null);
     const roster = new Set((members ?? []).map((member) => member.id));
     const reviewer = roster.has(req.user.id);
-    const admin = req.user.role === 'SUPERADMIN';
+    const admin = isAdministrator(req.user.role);
     const revisions = await db.execute(
       sql`SELECT ${columns} FROM resil_raid_revisions WHERE ${reviewer || admin} OR author=${req.user.id} ORDER BY name,revision DESC`,
     );
@@ -334,7 +335,7 @@ export default typedPlugin(async (server) => {
     const { id } = z.object({ id: key }).parse(req.params);
     const row = (await db.execute(sql`SELECT author FROM resil_raid_revisions WHERE id=${id}`)).rows[0];
     if (!row) return res.code(404).send({ error: 'Revision missing' });
-    if (row.author !== req.user.id && req.user.role !== 'SUPERADMIN') {
+    if (row.author !== req.user.id && !isAdministrator(req.user.role)) {
       const policy = (await db.execute(policyQuery)).rows[0];
       if (!(await panelRoster(String(policy.discordRole))).some((member) => member.id === req.user.id))
         return res.code(404).send({ error: 'Revision missing' });
@@ -354,7 +355,7 @@ export default typedPlugin(async (server) => {
   server.post(PATH + '/loot', { preHandler: authenticateUser }, async (req, res) => {
     const policy = (await db.execute(policyQuery)).rows[0];
     if (
-      req.user.role !== 'SUPERADMIN' &&
+      !isAdministrator(req.user.role) &&
       !(await panelRoster(String(policy.discordRole))).some((member) => member.id === req.user.id)
     )
       return res.code(403).send({ error: 'Discord panel role required' });
@@ -398,7 +399,7 @@ export default typedPlugin(async (server) => {
     const data = imported ? imported.data : value.data;
     if (!data)
       return res.code(400).send({ error: 'Import a creative-server snapshot or upload a CopyPaste file' });
-    if (req.user.role !== 'SUPERADMIN' && !imported?.photo)
+    if (!isAdministrator(req.user.role) && !imported?.photo)
       return res
         .code(400)
         .send({ error: 'Take a Rust camera photo after /reraid submit, then import the new code.' });
@@ -450,7 +451,7 @@ export default typedPlugin(async (server) => {
       action === 'Publish'
         ? new Set<string>()
         : new Set((await panelRoster(String(policy.discordRole))).map((member) => member.id));
-    if (action === 'Publish' ? req.user.role !== 'SUPERADMIN' : !roster.has(req.user.id))
+    if (action === 'Publish' ? !isAdministrator(req.user.role) : !roster.has(req.user.id))
       return res.code(403).send({
         error: action === 'Publish' ? 'Site administrator required' : 'Discord panel role required',
       });

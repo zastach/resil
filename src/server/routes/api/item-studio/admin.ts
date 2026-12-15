@@ -1,3 +1,4 @@
+import { isAdministrator } from '@/lib/role';
 import { randomUUID } from 'node:crypto';
 import { db } from '@/lib/db';
 import { userMiddleware } from '@/server/middleware/user';
@@ -20,7 +21,7 @@ type Definition = z.infer<typeof definition>;
 export default typedPlugin(async (server) => {
   const auth = { preHandler: [userMiddleware] };
   server.get(PATH, auth, async (req, res) => {
-    if (req.user.role !== 'SUPERADMIN') return res.code(403).send();
+    if (!isAdministrator(req.user.role)) return res.code(403).send();
     const collections = await db.execute(
       sql`SELECT id,name,entries FROM resil_item_collections WHERE owner_id=${req.user.id} ORDER BY name`,
     );
@@ -33,7 +34,7 @@ export default typedPlugin(async (server) => {
       .send({ collections: collections.rows, audit: audit.rows, rules: rules.rows.map((r) => r.pattern) });
   });
   server.post(PATH + '/rules', auth, async (req, res) => {
-    if (req.user.role !== 'SUPERADMIN') return res.code(403).send();
+    if (!isAdministrator(req.user.role)) return res.code(403).send();
     const parsed = z
       .object({ pattern: z.string().regex(/^[0-9X]{8}$/), enabled: z.boolean() })
       .safeParse(req.body);
@@ -62,11 +63,11 @@ export default typedPlugin(async (server) => {
     if (!parsed.success) return res.code(400).send();
     const r = await db.execute(sql`INSERT INTO resil_item_admin_audit(actor,action,details)
       SELECT ${parsed.data.actor},'authorize phone override',${JSON.stringify(parsed.data)}::jsonb FROM resil_item_accounts a JOIN "User" u ON u.id=a.user_id
-      WHERE a.steam_id=${parsed.data.actor} AND u.role='SUPERADMIN' RETURNING id`);
+      WHERE a.steam_id=${parsed.data.actor} AND u.role IN ('ADMIN', 'SUPERADMIN') RETURNING id`);
     return res.code(r.rows.length ? 204 : 403).send();
   });
   server.post(PATH + '/collections', auth, async (req, res) => {
-    if (req.user.role !== 'SUPERADMIN') return res.code(403).send();
+    if (!isAdministrator(req.user.role)) return res.code(403).send();
     const parsed = z.object({ name: title, entries: z.array(definition).min(1).max(32) }).safeParse(req.body);
     if (!parsed.success) return res.code(400).send({ error: 'Invalid collection definition' });
     const { name, entries } = parsed.data;
@@ -97,7 +98,7 @@ export default typedPlugin(async (server) => {
       : res.code(409).send({ error: 'A media definition is missing' });
   });
   server.delete(PATH + '/collections/:id', auth, async (req, res) => {
-    if (req.user.role !== 'SUPERADMIN') return res.code(403).send();
+    if (!isAdministrator(req.user.role)) return res.code(403).send();
     const parsed = z.object({ id: uuid }).safeParse(req.params);
     if (!parsed.success) return res.code(400).send();
     const removed = await db.transaction(async (tx) => {
@@ -113,7 +114,7 @@ export default typedPlugin(async (server) => {
     return res.code(removed ? 204 : 404).send();
   });
   server.post(PATH + '/phone', auth, async (req, res) => {
-    if (req.user.role !== 'SUPERADMIN') return res.code(403).send();
+    if (!isAdministrator(req.user.role)) return res.code(403).send();
     const parsed = z
       .object({
         steamId: steam,
@@ -145,7 +146,7 @@ export default typedPlugin(async (server) => {
     const { actor, recipient, id, index } = parsed.data;
     const result = await db.transaction(async (tx) => {
       const collection = await tx.execute(
-        sql`SELECT entries,owner_id FROM resil_item_collections c JOIN resil_item_accounts a ON a.user_id=c.owner_id JOIN "User" u ON u.id=c.owner_id WHERE c.id=${id} AND a.steam_id=${actor} AND u.role='SUPERADMIN'`,
+        sql`SELECT entries,owner_id FROM resil_item_collections c JOIN resil_item_accounts a ON a.user_id=c.owner_id JOIN "User" u ON u.id=c.owner_id WHERE c.id=${id} AND a.steam_id=${actor} AND u.role IN ('ADMIN', 'SUPERADMIN')`,
       );
       if (!collection.rows.length) return null;
       const { entries, owner_id } = collection.rows[0] as { entries: Definition[]; owner_id: string };

@@ -1,3 +1,4 @@
+import { isAdministrator } from '@/lib/role';
 import useLogin from '@/lib/client/hooks/useLogin';
 import { Button, Card, SimpleGrid, Stack, Text, Title } from '@mantine/core';
 import { Link } from 'react-router-dom';
@@ -17,25 +18,25 @@ const tools = [
     title: 'Quest Studio',
     description: 'Build quests and link objectives to NPC dialogue.',
     href: '/devtools/queststudio',
-    superAdminOnly: true,
+    adminOnly: true,
   },
   {
     title: 'NPC Studio',
     description: 'Create NPCs, outfits, and branching conversations.',
     href: '/devtools/npcstudio',
-    superAdminOnly: true,
+    adminOnly: true,
   },
   {
     title: 'Map Hosting',
     description: 'Host versioned Rust maps and copy server download links.',
     href: '/devtools/maps',
-    superAdminOnly: true,
+    adminOnly: true,
   },
 ];
 
 export function Component() {
   const { user } = useLogin();
-  const availableTools = tools.filter((tool) => !tool.superAdminOnly || user?.role === 'SUPERADMIN');
+  const availableTools = tools.filter((tool) => !tool.adminOnly || isAdministrator(user?.role));
 
   return (
     <Stack p='lg' maw={1100} mx='auto'>

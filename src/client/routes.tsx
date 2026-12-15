@@ -64,7 +64,7 @@ export const router = createBrowserRouter([
                   const res = await fetch('/api/user');
                   if (!res.ok) return redirect('/auth/login');
                   const { user } = await res.json();
-                  if (user.role !== 'SUPERADMIN') return redirect('/dashboard');
+                  if (!isAdministrator(user.role)) return redirect('/dashboard');
                 },
                 children: [
                   { path: 'raids', lazy: () => import('./pages/devtools/raids') },

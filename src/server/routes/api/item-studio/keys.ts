@@ -1,3 +1,4 @@
+import { isAdministrator } from '@/lib/role';
 import { keyLimit } from '@/server/lib/item-studio/limits';
 import { randomInt } from 'node:crypto';
 import { db } from '@/lib/db';
@@ -22,14 +23,14 @@ export default typedPlugin(async (server) => {
       .strict()
       .safeParse(req.body);
     if (!parsed.success) return res.code(400).send({ error: 'Enter a key name' });
-    if (parsed.data.code && req.user.role !== 'SUPERADMIN')
+    if (parsed.data.code && !isAdministrator(req.user.role))
       return res.code(403).send({ error: 'Exact IDs require an administrator' });
     const outcome = await db.transaction(async (tx) => {
       const owner = await tx.execute(
         sql`SELECT user_id FROM resil_item_accounts WHERE user_id=${req.user.id} AND steam_id IS NOT NULL FOR UPDATE`,
       );
       if (!owner.rows.length) return null;
-      if (req.user.role !== 'SUPERADMIN') {
+      if (!isAdministrator(req.user.role)) {
         const count = await tx.execute(
           sql`SELECT count(*) AS total FROM resil_item_keys WHERE user_id=${req.user.id}`,
         );
@@ -53,11 +54,9 @@ export default typedPlugin(async (server) => {
     });
     return outcome
       ? res.code(201).send(outcome)
-      : res
-          .code(409)
-          .send({
-            error: 'Key reservation unavailable. Check your account link, reserved IDs, and key allowance.',
-          });
+      : res.code(409).send({
+          error: 'Key reservation unavailable. Check your account link, reserved IDs, and key allowance.',
+        });
   });
   server.delete(PATH, auth, async (req, res) => {
     const parsed = z.object({ code }).safeParse(req.body);
