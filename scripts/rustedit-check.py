@@ -27,6 +27,16 @@ def main():
             original = helpers['get_bytes'](sftp, managed + '/' + name)
             if hashlib.sha256(original).hexdigest() != 'feb49a4395733b44e5b8edc7d4b95ffb9d5f11a5f5f5665fde1f2083c8c84cb7':
                 raise RuntimeError('Unexpected installed extension')
+            if sys.argv[1:] == ['stage']:
+                helpers['make_dir'](sftp,backups)
+                folder=backups+'/rustedit-2637-'+os.environ['GITHUB_RUN_ID']
+                sftp.mkdir(folder,0o700)
+                helpers['put_verified'](sftp,folder+'/original.bak',original)
+                data=pathlib.Path('patched.dll').read_bytes()
+                helpers['put_verified'](sftp,folder+'/patched.stage',data)
+                helpers['put_verified'](sftp,folder+'/game.sha',hashlib.sha256(pathlib.Path('game.dll').read_bytes()).digest())
+                print('VERIFIED staged and backed up',hashlib.sha256(data).hexdigest())
+                return
             pathlib.Path('original.dll').write_bytes(original)
             sftp.get(managed + '/Assembly-CSharp.dll', 'game.dll')
 main()
