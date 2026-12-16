@@ -6,18 +6,15 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.1.2")]
+    [Info("RECinematicStudio", "Rust Empires", "0.1.3")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
         private class Settings
         {
             public Dictionary<string, Marker> markers = new Dictionary<string, Marker>();
-            public List<Scene> scenes = new List<Scene> {
-                new Scene { id = "lamp-test", duration = 5, cues = new List<Cue> {
-                    new Cue { at = 1, type = "rf", frequency = 7301, seconds = 2, label = "Test lamp" }
-                }}
-            };
+            [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+            public List<Scene> scenes = new List<Scene>();
         }
         private class Marker
         {
@@ -48,7 +45,35 @@ namespace Oxide.Plugins
         private bool running;
         private bool ready;
 
-        protected override void LoadDefaultConfig() { Config.WriteObject(new Settings(), true); }
+        protected override void LoadDefaultConfig()
+        {
+            var defaults = new Settings();
+            defaults.scenes.Add(new Scene
+            {
+                id = "lamp-test", duration = 5,
+                cues = new List<Cue> {
+                    new Cue { at = 1, type = "rf", frequency = 7301, seconds = 2, label = "Test lamp" }
+                }
+            });
+            Config.WriteObject(defaults, true);
+        }
+
+        private void RemoveIdenticalSceneDuplicates()
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var unique = new List<Scene>();
+            foreach (var scene in settings.scenes)
+            {
+                // Preserve null entries and conflicting IDs for explicit validation.
+                if (scene == null || seen.Add(JsonConvert.SerializeObject(scene)))
+                    unique.Add(scene);
+            }
+            int removed = settings.scenes.Count - unique.Count;
+            if (removed == 0) return;
+            settings.scenes = unique;
+            Config.WriteObject(settings, true);
+            Puts("Removed " + removed + " identical duplicate scene definition(s).");
+        }
 
         private void Init()
         {
@@ -57,6 +82,7 @@ namespace Oxide.Plugins
                 settings = Config.ReadObject<Settings>();
                 if (settings == null || settings.markers == null || settings.scenes == null)
                     throw new Exception("Missing markers or scenes.");
+                RemoveIdenticalSceneDuplicates();
                 ready = true;
                 Puts("Scene runtime ready. Commands: /scene and /rescene.");
             } catch (Exception e) { PrintError("Invalid config: " + e.Message); }
