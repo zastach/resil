@@ -20,9 +20,9 @@ const audio=new Audio();
 const scene=()=>config.scenes[si];
 const cue=()=>scene().cues[selected];
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
-function validate(){
+function validate(scenes=config.scenes){
  const errors=[];const ids=new Set();
- for(const s of config.scenes){
+ for(const s of scenes){
   if(!s.id||ids.has(s.id)||!/^[a-zA-Z0-9_-]+$/.test(s.id))errors.push('Scene IDs must be unique and use letters, numbers, underscores or hyphens.');
   ids.add(s.id);
   if(s.quest&&(!/^[\w-]+$/.test(s.quest)||!Number.isInteger(s.step)||s.step<1))errors.push('Invalid quest trigger.');
@@ -58,7 +58,13 @@ function render(){
  const p=$('inspector');p.replaceChildren();const c=cue();if(!c)p.append(el('small','Select a cue or add one to the timeline.'));else{
  p.append(field('Label',c.label,v=>c.label=v),field('Start (seconds)',c.at,v=>c.at=v,'number','.001'));
  if(c.type==='rf')p.append(field('RF frequency',c.frequency,v=>c.frequency=v,'number','1'),field('Pulse length (seconds)',c.seconds,v=>c.seconds=v,'number','.001'));
- if(c.type==='effect')p.append(field('Location marker',c.marker,v=>c.marker=v),field('Effect prefab',c.prefab,v=>c.prefab=v));
+ if(c.type==='effect'){
+ const preset=el('select'),label=el('label','Effect preset');
+ for(const [name,path] of [['Custom',''],['Bradley burst','assets/prefabs/npc/m2bradley/effects/bradley_explosion.prefab'],['Helicopter burst','assets/prefabs/npc/patrol helicopter/effects/heli_explosion.prefab'],['Large burst','assets/content/effects/explosions/explosion large.prefab'],['Flame','assets/content/effects/explosions/explosion flame.prefab'],['Crash fire','assets/prefabs/npc/ch47/effects/crashfire.prefab']]){
+ const opt=el('option',name);opt.value=path;opt.selected=path===c.prefab;preset.append(opt)}
+ preset.onchange=()=>{c.prefab=preset.value;render()};label.append(preset);
+ p.append(field('Location marker',c.marker,v=>c.marker=v),label,field('Effect prefab',c.prefab,v=>c.prefab=v))
+ }
  const del=el('button','Delete cue');del.onclick=()=>{s.cues.splice(selected,1);selected=-1;render()};p.append(del)}
  $('markers').replaceChildren(...Object.entries(config.markers).map(([name,m])=>{const n=el('p',name+' ('+m.x+', '+m.y+', '+m.z+')');n.className='muted';return n}));renderTimeline();draw();validation();
 }
@@ -86,7 +92,7 @@ $('step').onchange=()=>{scene().step=Number($('step').value);render()};
 $('draft').onclick=()=>{localStorage.setItem('resil-scene-v1',JSON.stringify(config));statusLine('Draft saved on this browser.')};
 $('recover').onclick=()=>{const d=localStorage.getItem('resil-scene-v1');if(!d)return statusLine('No local draft.');if(confirm('Replace current edits with the local draft?')){config=JSON.parse(d);si=0;selected=-1;audio.pause();seek(0);render();statusLine('Local draft restored.')}};
 $('publish').onclick=async()=>{
- const s=scene();if(validate().length)return statusLine('Resolve validation errors first.');
+ const s=scene();if(config.scenes.filter(o=>o.id===s.id).length!==1||validate([s]).length)return statusLine('Resolve validation errors for this scene first.');
  if(!confirm('Publish '+s.id+'? This will not run or apply the scene.'))return;
  const id=s.id;$('publish').disabled=true;
  try{const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scene:s,revision:revisions.get(id)||0})});const data=await r.json();if(!r.ok)throw Error(data.error||'Publish failed');revisions.set(id,data.revision);statusLine('Published r'+data.revision+' · In Rust: /scene sync '+id+' then /scene apply '+id);}
