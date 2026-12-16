@@ -1,0 +1,61 @@
+name: Inspect Cinematic Studio build server
+on:
+  workflow_dispatch:
+  push:
+    branches: [shockbyte-build]
+    paths:
+      - .github/workflows/shockbyte-scene-diagnostics.yml
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.ref == 'refs/heads/shockbyte-build'
+    environment: shockbyte-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --disable-pip-version-check 'paramiko==4.0.0'
+      - run: |
+          python3 - <<'PY'
+          import importlib.util, sys, posixpath, stat, re
+          spec = importlib.util.spec_from_file_location("deploy", "scripts/deploy-shockbyte.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          def inspect(sftp, release, stamp, plugin_dir, backup_root):
+              plugin = plugin_dir + "/RECinematicStudio.cs"
+              print("Installed source matches repository:", mod.get_bytes(sftp, plugin) == release["RECinematicStudio.cs"])
+              oxide = posixpath.dirname(plugin_dir)
+              try:
+                  sftp.stat(oxide + "/config/RECinematicStudio.json")
+                  print("Config exists")
+              except OSError:
+                  print("Config missing")
+              for folder in [oxide + "/logs", posixpath.dirname(oxide) + "/logs"]:
+                  try:
+                      logs = [x for x in sftp.listdir_attr(folder) if stat.S_ISREG(x.st_mode or 0)]
+                  except OSError:
+                      continue
+                  logs.sort(key=lambda x: x.st_mtime or 0, reverse=True)
+                  for f in logs[:5]:
+                      if "/" in f.filename or not f.filename.lower().endswith((".log", ".txt")):
+                          continue
+                      with sftp.open(folder + "/" + f.filename, "rb") as remote:
+                          remote.seek(max(0, (f.st_size or 0)-2000000))
+                          lines = remote.read().decode("utf-8", "replace").splitlines()
+                      matches = [line for line in lines if "RECinematicStudio" in line and re.search(r"compile|error|exception|load|failed|warning|conflict", line, re.I)]
+                      if matches:
+                          print("Relevant log:", f.filename)
+                          for line in matches[-30:]:
+                              print(line[:1000])
+              print("Diagnostics complete.")
+          mod.deploy = inspect
+          sys.argv = ["diagnostics", "--apply", "RECinematicStudio.cs"]
+          mod.main()
+          PY
+        env:
+          SHOCKBYTE_SFTP_HOST: sftp.shockbyte.was1.shockbyte.host
+          SHOCKBYTE_SFTP_PORT: '2222'
+          SHOCKBYTE_SFTP_USER: ${{ secrets.SHOCKBYTE_SFTP_USER }}
+          SHOCKBYTE_SFTP_PASSWORD: ${{ secrets.SHOCKBYTE_SFTP_PASSWORD }}
+          SHOCKBYTE_SFTP_HOST_FINGERPRINT: ${{ secrets.SHOCKBYTE_SFTP_HOST_FINGERPRINT }}
