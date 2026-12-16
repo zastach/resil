@@ -6,7 +6,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.1.1")]
+    [Info("RECinematicStudio", "Rust Empires", "0.1.2")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -39,6 +39,7 @@ namespace Oxide.Plugins
             public string marker = "";
             public string prefab = "";
         }
+        private const string AdminPermission = "recinematicstudio.admin";
         private Settings settings;
         private BaseEntity transmitter;
         private IRFObject radio;
@@ -51,11 +52,13 @@ namespace Oxide.Plugins
 
         private void Init()
         {
+            permission.RegisterPermission(AdminPermission, this);
             try {
                 settings = Config.ReadObject<Settings>();
                 if (settings == null || settings.markers == null || settings.scenes == null)
                     throw new Exception("Missing markers or scenes.");
                 ready = true;
+                Puts("Scene runtime ready. Commands: /scene and /rescene.");
             } catch (Exception e) { PrintError("Invalid config: " + e.Message); }
         }
 
@@ -140,10 +143,21 @@ namespace Oxide.Plugins
             });
         }
 
+        [ChatCommand("rescene")]
+        private void CmdAlias(BasePlayer player, string command, string[] args)
+        {
+            Cmd(player, command, args);
+        }
+
         [ChatCommand("scene")]
         private void Cmd(BasePlayer player, string command, string[] args)
         {
-            if (player == null || !player.IsAdmin) return;
+            if (player == null) return;
+            if (!player.IsAdmin && !permission.UserHasPermission(player.UserIDString, AdminPermission))
+            {
+                SendReply(player, "Cinematic Studio: administrator access required.");
+                return;
+            }
             if (args.Length == 0) {
                 SendReply(player, "/scene list | mark <name> | bindrf | dry <scene> | live <scene> CONFIRM | stop");
                 return;
