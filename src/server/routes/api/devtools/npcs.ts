@@ -215,6 +215,16 @@ function setup() {
     };
     await db.execute(sql`INSERT INTO resil_cinematics (id, definition)
       VALUES (${fullShowcase.id}, ${JSON.stringify(fullShowcase)}::jsonb) ON CONFLICT (id) DO NOTHING`);
+    const rigCues = [["Oil Rig Exhaust Flame","assets/content/props/light_fixtures/v2/radtown work prefabs/oil rig exhaust flame.prefab"],["Oil Rig Exhaust Flame v2","assets/content/props/light_fixtures/v2/radtown work prefabs/oil rig exhaust flame v2.prefab"],["Oil Rig Exhaust Flame v2.1","assets/content/props/light_fixtures/v2/radtown work prefabs/oil rig exhaust flame v2.1.prefab"],["Oil Rig Exhaust Flame v3","assets/content/props/light_fixtures/v2/radtown work prefabs/oil rig exhaust flame v3.prefab"]].map(([name,prefab],i) => ({
+      at: 3+i*4, type: 'effect', label: (i+1) + '/4 ' + name, marker: 'roof', prefab,
+    }));
+    const tour = { id:'fx-tour', duration:79, cues: [...fullShowcase.cues,...rigCues].map((cue,i) => ({
+      ...cue, at:3+i*4, label:(i+1) + '/19 ' + cue.label.split(' ').slice(1).join(' '),
+    })) };
+    for (const sample of [tour,{id:'fx-rig',duration:19,cues:rigCues}]) {
+      await db.execute(sql`INSERT INTO resil_cinematics (id, definition)
+        VALUES (${sample.id}, ${JSON.stringify(sample)}::jsonb) ON CONFLICT (id) DO NOTHING`);
+    }
     await db.execute(sql`CREATE TABLE IF NOT EXISTS resil_quests (
       id TEXT PRIMARY KEY, definition JSONB NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
       published BOOLEAN NOT NULL DEFAULT false, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
