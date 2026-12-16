@@ -5,6 +5,12 @@ import { Link } from 'react-router-dom';
 
 const tools = [
   {
+    title: 'Cinematic Studio',
+    description: 'Time music, effects and scene cues for Rust events.',
+    href: '/devtools/cinematicstudio',
+    adminOnly: true,
+  },
+  {
     title: 'Item Studio',
     description: 'Create and manage custom Rust items.',
     href: '/dashboard/item-studio',

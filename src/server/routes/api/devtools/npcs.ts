@@ -57,6 +57,7 @@ const guard = async (
 let initialized: Promise<void> | undefined;
 function setup() {
   initialized ??= (async () => {
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS resil_cinematics (id TEXT PRIMARY KEY, definition JSONB NOT NULL, revision INTEGER NOT NULL DEFAULT 1)`);
     await db.execute(sql`CREATE TABLE IF NOT EXISTS resil_quests (
       id TEXT PRIMARY KEY, definition JSONB NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
       published BOOLEAN NOT NULL DEFAULT false, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -88,6 +89,57 @@ export default typedPlugin(async (server) => {
     if (!secret || secret.length < 32 || req.headers.authorization !== 'Bearer ' + secret)
       return res.code(401).send({ error: 'Runtime authentication required' });
   };
+
+  const sceneSchema = z.object({
+    id, duration: z.number().positive().max(600),
+    quest: z.string().max(120).regex(/^[a-zA-Z0-9_-]*$/).optional(),
+    step: z.number().int().min(1).max(1000).optional(),
+    cues: z.array(z.object({
+      at: z.number().nonnegative(), type: z.enum(['effect','note','rf']),
+      label: z.string().max(160).default(''),
+      frequency: z.number().int().min(0).max(9999).optional(),
+      seconds: z.number().nonnegative().max(600).optional(),
+      marker: z.string().max(80).optional(), prefab: z.string().max(260).optional(),
+    })).max(200),
+  }).refine((s) => (!s.quest || s.step) && s.cues.every((c, i) => {
+    if (c.at >= s.duration) return false;
+    if (c.type === 'effect') return !!c.marker && /^[a-zA-Z0-9_-]+$/.test(c.marker) &&
+      /^assets\/[a-zA-Z0-9_./ -]+\.prefab$/.test(c.prefab || '') && !c.prefab?.includes('..');
+    if (c.type !== 'rf') return true;
+    return !!c.frequency && (c.seconds || 0) >= .2 && c.at + (c.seconds || 0) < s.duration &&
+      !s.cues.slice(0,i).some(o => o.type === 'rf' && c.frequency === o.frequency &&
+        o.at <= c.at + (c.seconds || 0) && c.at <= o.at + (o.seconds || 0));
+  }));
+  const sceneList = async () => {
+    await setup();
+    const rows = await db.execute(sql`SELECT definition, revision FROM resil_cinematics ORDER BY id`);
+    return rows.rows.map(r => ({ scene: r.definition, revision: Number(r.revision) }));
+  };
+  server.get(PATH + '/cinematics', { preHandler: [guard] }, async (_req,res) =>
+    res.header('Cache-Control','no-store').send({ items: await sceneList() }));
+  server.get(PATH + '/runtime/cinematics/:id', { preHandler: [runtimeGuard] }, async (req,res) => {
+    await setup();
+    const key = id.safeParse((req.params as {id:string}).id);
+    if (!key.success) return res.code(400).send({ error: 'Invalid scene ID' });
+    const result = await db.execute(sql`SELECT definition,revision FROM resil_cinematics WHERE id=${key.data}`);
+    const row = result.rows[0];
+    if (!row) return res.code(404).send({error:'Scene not published'});
+    return res.header('Cache-Control','no-store').send({scene:row.definition, revision:Number(row.revision)});
+  });
+  server.post(PATH + '/cinematics', { preHandler: [guard] }, async (req,res) => {
+    const input = z.object({scene:sceneSchema, revision:z.number().int().nonnegative()}).safeParse(req.body);
+    if (!input.success) return res.code(400).send({error:'Invalid timeline, cue, marker or trigger.'});
+    await setup();
+    const {scene,revision} = input.data;
+    const data = JSON.stringify(scene);
+    if (Buffer.byteLength(data)>131072) return res.code(413).send({error:'Scene exceeds 128 KiB'});
+    const out = revision === 0
+      ? await db.execute(sql`INSERT INTO resil_cinematics(id,definition) VALUES (${scene.id},${data}::jsonb) ON CONFLICT DO NOTHING RETURNING revision`)
+      : await db.execute(sql`UPDATE resil_cinematics SET definition=${data}::jsonb, revision=revision+1 WHERE id=${scene.id} AND revision=${revision} RETURNING revision`);
+    if (!out.rows.length) return res.code(409).send({error:'Scene changed elsewhere. Export your edits before refreshing.'});
+    return res.send({revision:Number(out.rows[0].revision)});
+  });
+
   type SqlExecutor = Pick<typeof db, 'execute'>;
   const questLock = (tx: SqlExecutor) => tx.execute(sql`SELECT pg_advisory_xact_lock(86505725)`);
   const listQuests = async (tx: SqlExecutor, onlyPublished = false): Promise<Quest[]> => {
