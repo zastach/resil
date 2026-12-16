@@ -1,4 +1,5 @@
 import { db } from '@/lib/db';
+import { parseSpeakerScale } from '@/lib/enlarged-deployables';
 import { runtimeGuard } from '@/server/lib/item-studio/runtime';
 import typedPlugin from '@/server/typedPlugin';
 import { sql } from 'drizzle-orm';
@@ -12,6 +13,19 @@ const device = z.object({
 const scope = z.string().min(1).max(100);
 export default typedPlugin(async (server) => {
   const auth = { preHandler: [runtimeGuard], bodyLimit: 1024 };
+  server.post(PATH + '/enlarged-speaker', auth, async (req, res) => {
+    const input = z.object({ steamId: device.shape.steamId, scale: z.string().max(8) }).safeParse(req.body);
+    if (!input.success) return res.code(400).send();
+    const scale = parseSpeakerScale(input.data.scale);
+    if (scale === null) return res.code(400).send();
+
+    const linked = await db.execute(
+      sql`SELECT 1 FROM resil_item_accounts WHERE steam_id = ${input.data.steamId}`,
+    );
+    if (!linked.rows.length) return res.code(404).send();
+    return res.header('Cache-Control', 'no-store').send({ scale });
+  });
+
   server.post(PATH + '/phone', auth, async (req, res) => {
     const parsed = device.safeParse(req.body);
     if (!parsed.success) return res.code(400).send();
