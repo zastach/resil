@@ -228,11 +228,16 @@ function setup() {
       }));
       return {previous, sample: {...previous, duration: previous.id === 'fx-showcase' ? 28 : 59,cues}};
     });
-    for (const {previous,sample} of updated) {
+    for (const {previous,sample:intermediate} of updated) {
+      const cues = intermediate.cues.filter(c => !c.prefab.endsWith('/crashfire.prefab')).map((c,i,all) => ({
+        ...c, at:3+i*(previous.id==='fx-showcase'?5:4), label:(i+1)+'/'+all.length+' '+c.label.split(' ').slice(1).join(' '),
+      }));
+      const sample = {...intermediate, cues, duration: previous.id==='fx-showcase'?23:55};
       await db.execute(sql`INSERT INTO resil_cinematics (id, definition)
         VALUES (${sample.id}, ${JSON.stringify(sample)}::jsonb)
         ON CONFLICT (id) DO UPDATE SET definition=EXCLUDED.definition, revision=resil_cinematics.revision+1
-        WHERE resil_cinematics.revision=1 AND resil_cinematics.definition=${JSON.stringify(previous)}::jsonb`);
+        WHERE (resil_cinematics.revision=1 AND resil_cinematics.definition=${JSON.stringify(previous)}::jsonb)
+           OR (resil_cinematics.revision<=2 AND resil_cinematics.definition=${JSON.stringify(intermediate)}::jsonb)`);
     }
     await db.execute(sql`DELETE FROM resil_cinematics WHERE id='fx-rig' AND revision=1
       AND definition=${JSON.stringify(oldRig)}::jsonb`);
