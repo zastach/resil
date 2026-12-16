@@ -482,6 +482,7 @@ namespace Oxide.Plugins
                 return;
             player.ChatMessage("Evidence found: " + search.Discovery);
             TellQuestProgress(player, quest, search.Step);
+            Interface.CallHook("OnREQuestObjective", player, quest.Id, search.Step + 1);
         }
 
         private static string ObjectiveProgressId(string questId, int step) =>
@@ -518,6 +519,7 @@ namespace Oxide.Plugins
             int step = response.ObjectiveStep.Value;
             if (!TryGrantQuestClue(player, ObjectiveProgressId(quest.Id, step))) return false;
             TellQuestProgress(player, quest, step);
+            Interface.CallHook("OnREQuestObjective", player, quest.Id, step + 1);
             return true;
         }
 
@@ -525,6 +527,18 @@ namespace Oxide.Plugins
             player.ChatMessage(step + 1 < quest.Objectives.Count
                 ? quest.Title + " — Next: " + quest.Objectives[step + 1]
                 : "Quest completed: " + quest.Title);
+
+        private bool FetchPublishedCinematic(string id, System.Action<int,string> completed)
+        {
+            if (completed == null || string.IsNullOrEmpty(id) ||
+                !System.Text.RegularExpressions.Regex.IsMatch(id, @"^[A-Za-z0-9_-]{1,120}$") ||
+                string.IsNullOrWhiteSpace(configData.settings.StudioRuntimeToken) ||
+                configData.settings.StudioRuntimeToken.Length < 32) return false;
+            var headers = new Dictionary<string,string> {{"Authorization","Bearer " + configData.settings.StudioRuntimeToken}};
+            webrequest.Enqueue("https://resil.me/api/devtools/npcs/runtime/cinematics/" + id, null,
+                (status, body) => completed(status,body), this, Oxide.Core.Libraries.RequestMethod.GET, headers);
+            return true;
+        }
 
         [ChatCommand("quest")]
         private void QuestJournalCommand(BasePlayer player, string command, string[] args)

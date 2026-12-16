@@ -1,4 +1,6 @@
 using System;
+using Oxide.Core.Plugins;
+using System.Text.RegularExpressions;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -6,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.1.3")]
+    [Info("RECinematicStudio", "Rust Empires", "0.2.0")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -23,6 +25,8 @@ namespace Oxide.Plugins
         private class Scene
         {
             public string id = "scene";
+            public string quest = "";
+            public int step = 1;
             public float duration = 45;
             public List<Cue> cues = new List<Cue>();
         }
@@ -92,6 +96,7 @@ namespace Oxide.Plugins
 
         private void Stop()
         {
+            current = "idle"; armed = null;
             generation++;
             running = false;
             foreach (var frequency in active.ToArray())
@@ -105,6 +110,7 @@ namespace Oxide.Plugins
 
         private string Validate(Scene s, bool live)
         {
+            if (live && stageScene == s.id && tracked.Count == 0) return "Stage not ready. Reset or detach it.";
             if (!Finite(s.duration) || s.duration <= 0 || s.duration > 600 || s.cues == null || s.cues.Count > 200)
                 return "Duration must be 0–600 seconds; maximum 200 cues.";
             foreach (var c in s.cues)
@@ -121,21 +127,193 @@ namespace Oxide.Plugins
                 }
                 else if (c.type == "effect")
                 {
-                    if (string.IsNullOrEmpty(c.marker) || !settings.markers.ContainsKey(c.marker))
+                    if (string.IsNullOrEmpty(c.marker) || !settings.markers.ContainsKey(c.marker) || settings.markers[c.marker] == null)
                         return "Unknown marker: " + c.marker;
                     if (string.IsNullOrEmpty(c.prefab) || !c.prefab.StartsWith("assets/", StringComparison.Ordinal) || !c.prefab.EndsWith(".prefab", StringComparison.Ordinal))
                         return "Enter a complete Rust effect prefab path.";
+                    if (StringPool.Get(c.prefab) == 0) return "Unknown effect: " + c.prefab;
                 }
                 else if (c.type != "note") return "Unsupported cue: " + c.type;
             }
             return null;
         }
 
-        private void Start(Scene s, bool live)
+
+        [PluginReference] private Plugin CopyPaste, TalkingNpc;
+        private Scene pending, armed;
+        private int revision;
+        private bool fetching, pasting;
+        private BasePlayer owner;
+        private string stageFile, stageScene;
+        private Vector3 stagePoint;
+        private readonly List<BaseEntity> tracked = new List<BaseEntity>();
+        private string npcMarker;
+        private string current = "idle";
+        private static bool Key(string v) => !string.IsNullOrEmpty(v) && Regex.IsMatch(v, @"^[A-Za-z0-9_-]{1,120}$");
+        private void Report(string line)
+        {
+            Puts(line);
+            if (owner != null && owner.IsConnected) SendReply(owner, line);
+        }
+        private bool Point(string key, out Vector3 position)
+        {
+            position = Vector3.zero;
+            Marker m;
+            if (!settings.markers.TryGetValue(key, out m) || m == null || !Finite(m.x) || !Finite(m.y) || !Finite(m.z)) return false;
+            position = new Vector3(m.x,m.y,m.z);
+            return true;
+        }
+        private void FetchScene(BasePlayer admin, string id)
+        {
+            if (fetching || !Key(id)) { SendReply(admin,"Sync busy or invalid scene ID."); return; }
+            if (TalkingNpc == null || !TalkingNpc.IsLoaded) { SendReply(admin,"TalkingNpc is required for web sync."); return; }
+            pending = null;
+            fetching = true;
+            Action<int,string> complete = (code,body) => {
+                fetching = false;
+                if (admin == null || !admin.IsConnected) return;
+                if (code != 200 || string.IsNullOrEmpty(body) || body.Length > 160000) {
+                    SendReply(admin,"Sync failed: HTTP " + code + ". Existing scenes unchanged."); return;
+                }
+                try {
+                    var doc = Newtonsoft.Json.Linq.JObject.Parse(body);
+                    var s = doc["scene"].ToObject<Scene>();
+                    if (s == null || s.id != id) throw new Exception("Scene ID mismatch.");
+                    revision = (int)doc["revision"];
+                    pending = s;
+                    var issue = Validate(s,false);
+                    SendReply(admin,"Staged " + id + " r" + revision + ", " + s.cues.Count + " cues. " +
+                        (issue ?? "Use /scene apply " + id));
+                } catch { pending = null; SendReply(admin,"Invalid scene response."); }
+            };
+            if (!object.Equals(TalkingNpc.Call("FetchPublishedCinematic",id,complete),true)) {
+                fetching = false; SendReply(admin,"Check TalkingNpc version and StudioRuntimeToken.");
+            }
+        }
+        private void Trigger(Scene s)
+        {
+            if (s == null || running || pasting) return;
+            var error = Validate(s,true);
+            if (error != null) { Report(error); return; }
+            armed = null;
+            Start(s,true);
+        }
+        private void OnREQuestObjective(BasePlayer player,string quest,int step)
+        {
+            if (armed != null && npcMarker == null && armed.quest == quest && armed.step == step) Trigger(armed);
+        }
+        private void OnNpcConversationEnded(BaseEntity npc, BasePlayer player)
+        {
+            Vector3 point;
+            if (armed != null && npcMarker != null && npc != null && player != null && player.IsConnected &&
+                Point(npcMarker,out point) && Vector3.Distance(point,npc.transform.position) <= 1.5f &&
+                Vector3.Distance(player.transform.position,point) < 5f) Trigger(armed);
+        }
+        private bool StageClear()
+        {
+            return !BasePlayer.activePlayerList.Any(p => p != null && Vector3.Distance(p.transform.position,stagePoint) < 15f)
+                && !BasePlayer.sleepingPlayerList.Any(p => p != null && Vector3.Distance(p.transform.position,stagePoint) < 15f);
+        }
+        private void PasteStage()
+        {
+            if (CopyPaste == null || !CopyPaste.IsLoaded || pasting || !StageClear() || !Oxide.Core.Interface.Oxide.DataFileSystem.ExistsDatafile("copypaste/" + stageFile)) {
+                Report("Stage blocked: check CopyPaste, saved template and clear players within 15 m. Use /scene reset CONFIRM to retry."); return;
+            }
+            pasting = true;
+            try {
+                foreach (var e in tracked.ToArray())
+                    if (e != null && !e.IsDestroyed && !(e is BasePlayer)) e.Kill();
+                tracked.Clear();
+                var result = CopyPaste.Call("TryPasteFromVector3", stagePoint, 0f, stageFile,
+                    new string[] {"autoheight","false","blockcollision","true","inventories","false"});
+                if (!(result is bool) || !(bool)result) {
+                    pasting = false; Report("Stage paste rejected: " + (result ?? "no response")); return;
+                }
+                Report("Stage paste requested: " + stageFile);
+            } catch (Exception e) { pasting = false; Report("Stage reset failed: " + e.Message); }
+        }
+        private void OnPasteFinished(List<BaseEntity> entities, string filename, Oxide.Core.Libraries.Covalence.IPlayer player, Vector3 startPos)
+        {
+            if (!pasting || filename != stageFile || Vector3.Distance(startPos,stagePoint) > 1f || entities == null) return;
+            pasting = false;
+            tracked.AddRange(entities.Where(e => e != null && !(e is BasePlayer) && !e.IsDestroyed));
+            Report("Stage ready: " + tracked.Count + " tracked entities.");
+        }
+        private bool Extra(BasePlayer p,string[] a)
+        {
+            var cmd = a[0];
+            if (cmd == "status") {
+                SendReply(p,"0.2.0 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
+                  " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (pasting ? " (pasting)" : "") +
+                  " | markers: " + string.Join(", ",settings.markers.Keys.Take(20).ToArray())); return true;
+            }
+            if (running || pasting) { SendReply(p,"Scene or paste in progress."); return true; }
+            if (cmd == "sync" && a.Length == 2) { FetchScene(p,a[1]); return true; }
+            if (cmd == "apply" && a.Length == 2) {
+                if (pending == null || pending.id != a[1]) { SendReply(p,"Sync this scene first."); return true; }
+                var issue = Validate(pending,false);
+                if (issue != null) { SendReply(p,issue); return true; }
+                var old = settings.scenes;
+                settings.scenes = old.Where(s => s != null && s.id != pending.id).ToList();
+                settings.scenes.Add(pending);
+                try { Config.WriteObject(settings,true); }
+                catch { settings.scenes = old; SendReply(p,"Could not save scene."); return true; }
+                armed = null; pending = null; SendReply(p,"Applied " + a[1] + " r" + revision + ". Triggers disarmed."); return true;
+            }
+            if (cmd == "fx" && (a.Length == 2 || a.Length == 3)) {
+                Vector3 pos;
+                if (a.Length == 3) {
+                    if (!Point(a[2],out pos)) { SendReply(p,"Unknown marker."); return true; }
+                } else {
+                    RaycastHit hit;
+                    if (!Physics.Raycast(p.eyes.HeadRay(),out hit,150f)) { SendReply(p,"Aim at a surface."); return true; }
+                    pos = hit.point + hit.normal * 0.15f;
+                }
+                string path = a[1];
+                if (!path.StartsWith("assets/",StringComparison.Ordinal) || !path.EndsWith(".prefab",StringComparison.Ordinal) || path.Contains("..") || StringPool.Get(path) == 0) {
+                    SendReply(p,"Unknown prefab. Use /scene fx assets/...prefab [marker]."); return true;
+                }
+                Effect.server.Run(path,pos,Vector3.up); SendReply(p,"Effect preview sent."); return true;
+            }
+            if (cmd == "detach" && a.Length == 2 && a[1] == "CONFIRM") { tracked.Clear(); stageFile = stageScene = null; armed = null; SendReply(p,"Stage detached; world left unchanged."); return true; }
+            if (cmd == "reset" && a.Length == 2 && a[1] == "CONFIRM") {
+                if (stageFile == null) SendReply(p,"No managed stage.");
+                else { owner = p; armed = null; PasteStage(); } return true;
+            }
+            if (a.Length < 2 || (cmd != "stage" && cmd != "arm" && cmd != "rehearse")) return false;
+            var list = settings.scenes.Where(s=>s!=null && s.id==a[1]).ToList();
+            if (list.Count != 1) { SendReply(p,"Scene not found or ambiguous."); return true; }
+            var scene = list[0];
+            owner = p;
+            if (cmd == "stage" && a.Length == 5 && a[4] == "CONFIRM") {
+                Vector3 pos;
+                if (stageFile != null || !Key(a[2]) || !Point(a[3],out pos) || CopyPaste == null) {
+                    SendReply(p,"Need CopyPaste, a valid file and marker, and no existing managed stage."); return true;
+                }
+                stagePoint = pos;
+                if (!StageClear()) { SendReply(p,"Clear players within 15 m first."); return true; }
+                stageFile = a[2]; stageScene = scene.id; armed = null; PasteStage(); return true;
+            }
+            var error = Validate(scene,cmd=="arm");
+            if (error != null) { SendReply(p,error); return true; }
+            if (cmd == "rehearse" && a.Length == 2) { armed = null; Start(scene,false,true); return true; }
+            if (cmd == "arm" && (a.Length == 3 || a.Length == 4) && a[a.Length-1]=="CONFIRM") {
+                Vector3 pos;
+                var key = a.Length == 4 ? a[2] : null;
+                if (key == null ? string.IsNullOrEmpty(scene.quest) || scene.step < 1 : !Point(key,out pos)) {
+                    SendReply(p,"Set a quest objective or supply an NPC marker."); return true;
+                }
+                npcMarker = key; armed = scene; SendReply(p,"Armed once: " + scene.id + ". /scene stop to disarm."); return true;
+            }
+            return false;
+        }
+
+        private void Start(Scene s, bool live, bool rehearsal = false)
         {
             var run = ++generation;
-            running = true;
-            Puts("Scene " + s.id + " started (" + (live ? "LIVE" : "DRY") + ")");
+            running = true; armed = null;
+            current = s.id + (live ? " LIVE" : rehearsal ? " REHEARSAL" : " DRY");
+            Report("Scene " + s.id + " started (" + (live ? "LIVE" : rehearsal ? "REHEARSAL" : "DRY") + ")");
             foreach (var cue in s.cues.OrderBy(c => c.at))
             {
                 var c = cue;
@@ -143,8 +321,8 @@ namespace Oxide.Plugins
                     if (!running || run != generation) return;
                     try
                     {
-                        Puts("[" + s.id + " +" + c.at.ToString("F3") + "s] " + c.type + " " + c.label);
-                        if (!live) return;
+                        Report("[" + s.id + " +" + c.at.ToString("F3") + "s] " + c.type + " " + c.label);
+                        if (!live && !(rehearsal && c.type == "effect")) return;
                         if (c.type == "effect")
                             { var m = settings.markers[c.marker]; Effect.server.Run(c.prefab, new Vector3(m.x, m.y, m.z), Vector3.up); }
                         if (c.type == "rf")
@@ -165,7 +343,8 @@ namespace Oxide.Plugins
             timer.Once(s.duration, () => {
                 if (run != generation) return;
                 Stop();
-                Puts("Scene " + s.id + " finished.");
+                Report("Scene " + s.id + " finished.");
+                if (live && stageScene == s.id && stageFile != null && tracked.Count > 0) PasteStage();
             });
         }
 
@@ -185,11 +364,12 @@ namespace Oxide.Plugins
                 return;
             }
             if (args.Length == 0) {
-                SendReply(player, "/scene list | mark <name> | bindrf | dry <scene> | live <scene> CONFIRM | stop");
+                SendReply(player, "/scene list | status | mark <name> | bindrf | fx <prefab> [marker]\n/scene sync <id> | apply <id> | dry <id> | rehearse <id> | live <id> CONFIRM | stop\n/scene arm <id> [npcMarker] CONFIRM | stage <id> <file> <marker> CONFIRM | reset CONFIRM | detach CONFIRM");
                 return;
             }
-            if (args[0] == "stop") { Stop(); SendReply(player, "Stopped."); return; }
+            if (args[0] == "stop") { Stop(); SendReply(player, pasting ? "Disarmed. CopyPaste is already running." : "Stopped and disarmed."); return; }
             if (!ready) { SendReply(player, "Invalid scene config; check server console."); return; }
+            if (Extra(player,args)) return;
             if (args[0] == "list") {
                 SendReply(player, string.Join(", ", settings.scenes.Where(s => s != null).Select(s => s.id).ToArray()));
                 return;
@@ -221,8 +401,9 @@ namespace Oxide.Plugins
                 var live = args[0] == "live";
                 var error = Validate(matches[0], live);
                 if (error != null) { SendReply(player, error); return; }
+                owner = player;
                 Start(matches[0], live);
-                SendReply(player, live ? "Live scene started." : "Dry run started; inspect server console.");
+
                 return;
             }
             SendReply(player, "Unknown command. Use /scene.");
