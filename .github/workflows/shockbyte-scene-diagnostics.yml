@@ -28,7 +28,14 @@ jobs:
               oxide = posixpath.dirname(plugin_dir)
               try:
                   sftp.stat(oxide + "/config/RECinematicStudio.json")
-                  print("Config exists")
+                  import json
+                  cfg = json.loads(mod.get_bytes(sftp, oxide + "/config/RECinematicStudio.json").decode("utf-8-sig"))
+                  for scene in cfg.get("scenes",[])[:30]:
+                      cues=scene.get("cues",[])
+                      print("Scene summary:", repr(scene.get("id")), "duration", scene.get("duration"), "cues", len(cues), "effects", sum(c.get("type")=="effect" for c in cues))
+                      for c in cues[:20]:
+                          if c.get("type")=="effect":
+                              print("FX cue:", c.get("at"), repr(c.get("prefab")), repr(c.get("marker")), "marker exists", c.get("marker") in cfg.get("markers",{}))
               except OSError:
                   print("Config missing")
               for folder in [oxide + "/logs", posixpath.dirname(oxide) + "/logs"]:
@@ -43,7 +50,7 @@ jobs:
                       with sftp.open(folder + "/" + f.filename, "rb") as remote:
                           remote.seek(max(0, (f.st_size or 0)-2000000))
                           lines = remote.read().decode("utf-8", "replace").splitlines()
-                      matches = [line for line in lines if (re.search(r"RECinematicStudio|Scene runtime ready|TalkingNpc(?:\.cs| v|:| was)|compiling TalkingNpc", line, re.I) and re.search(r"compile|error|exception|load|failed|warning|conflict|runtime ready", line, re.I)) or re.search(r"\bScene lamp-test (?:started \(DRY\)|finished\.)|\[lamp-test \+[^\]]+\] rf Test lamp", line)]
+                      matches = [line for line in lines if "[RECinematicStudio]" in line or (re.search(r"RECinematicStudio|Scene runtime ready|TalkingNpc(?:\.cs| v|:| was)|compiling TalkingNpc", line, re.I) and re.search(r"compile|error|exception|load|failed|warning|conflict|runtime ready", line, re.I)) or re.search(r"\bScene lamp-test (?:started \(DRY\)|finished\.)|\[lamp-test \+[^\]]+\] rf Test lamp", line)]
                       if matches:
                           print("Relevant log:", f.filename)
                           for line in matches[-30:]:
