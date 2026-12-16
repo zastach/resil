@@ -43,7 +43,7 @@ jobs:
                       with sftp.open(folder + "/" + f.filename, "rb") as remote:
                           remote.seek(max(0, (f.st_size or 0)-2000000))
                           lines = remote.read().decode("utf-8", "replace").splitlines()
-                      matches = [line for line in lines if "RECinematicStudio" in line and re.search(r"compile|error|exception|load|failed|warning|conflict", line, re.I)]
+                      matches = [line for line in lines if re.search(r"RECinematicStudio|Scene runtime ready", line, re.I) and re.search(r"compile|error|exception|load|failed|warning|conflict|runtime ready", line, re.I)]
                       if matches:
                           print("Relevant log:", f.filename)
                           for line in matches[-30:]:
