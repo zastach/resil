@@ -58,6 +58,50 @@ let initialized: Promise<void> | undefined;
 function setup() {
   initialized ??= (async () => {
     await db.execute(sql`CREATE TABLE IF NOT EXISTS resil_cinematics (id TEXT PRIMARY KEY, definition JSONB NOT NULL, revision INTEGER NOT NULL DEFAULT 1)`);
+    // Seed once without overwriting edits or an existing scene with this ID.
+    const showcase = {
+      "id": "fx-showcase",
+      "duration": 28,
+      "cues": [
+        {
+          "at": 3,
+          "type": "effect",
+          "label": "1/5 Bradley burst",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/m2bradley/effects/bradley_explosion.prefab"
+        },
+        {
+          "at": 8,
+          "type": "effect",
+          "label": "2/5 Helicopter burst",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/patrol helicopter/effects/heli_explosion.prefab"
+        },
+        {
+          "at": 13,
+          "type": "effect",
+          "label": "3/5 Large burst",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion large.prefab"
+        },
+        {
+          "at": 18,
+          "type": "effect",
+          "label": "4/5 Flame",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 23,
+          "type": "effect",
+          "label": "5/5 Crash fire",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/ch47/effects/crashfire.prefab"
+        }
+      ]
+    };
+    await db.execute(sql`INSERT INTO resil_cinematics (id, definition)
+      VALUES (${showcase.id}, ${JSON.stringify(showcase)}::jsonb) ON CONFLICT (id) DO NOTHING`);
     await db.execute(sql`CREATE TABLE IF NOT EXISTS resil_quests (
       id TEXT PRIMARY KEY, definition JSONB NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
       published BOOLEAN NOT NULL DEFAULT false, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
