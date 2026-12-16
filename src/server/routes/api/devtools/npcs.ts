@@ -102,6 +102,119 @@ function setup() {
     };
     await db.execute(sql`INSERT INTO resil_cinematics (id, definition)
       VALUES (${showcase.id}, ${JSON.stringify(showcase)}::jsonb) ON CONFLICT (id) DO NOTHING`);
+    const fullShowcase = {
+      "id": "fx-full",
+      "duration": 63,
+      "cues": [
+        {
+          "at": 3,
+          "type": "effect",
+          "label": "1/15 Bradley burst",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/m2bradley/effects/bradley_explosion.prefab"
+        },
+        {
+          "at": 7,
+          "type": "effect",
+          "label": "2/15 Helicopter burst",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/patrol helicopter/effects/heli_explosion.prefab"
+        },
+        {
+          "at": 11,
+          "type": "effect",
+          "label": "3/15 Large burst",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion large.prefab"
+        },
+        {
+          "at": 15,
+          "type": "effect",
+          "label": "4/15 Flame",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 19,
+          "type": "effect",
+          "label": "5/15 Crash fire",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/ch47/effects/crashfire.prefab"
+        },
+        {
+          "at": 23,
+          "type": "effect",
+          "label": "6/15 Distant blast",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/nukedistant/nukedistant.prefab"
+        },
+        {
+          "at": 27,
+          "type": "effect",
+          "label": "7/15 Fire burst",
+          "marker": "roof",
+          "prefab": "assets/bundled/prefabs/fx/fire_explosion.prefab"
+        },
+        {
+          "at": 31,
+          "type": "effect",
+          "label": "8/15 Fire V2",
+          "marker": "roof",
+          "prefab": "assets/bundled/prefabs/fx/fire/fire_v2.prefab"
+        },
+        {
+          "at": 35,
+          "type": "effect",
+          "label": "9/15 Fire V3",
+          "marker": "roof",
+          "prefab": "assets/bundled/prefabs/fx/fire/fire_v3.prefab"
+        },
+        {
+          "at": 39,
+          "type": "effect",
+          "label": "10/15 Oil barrel flame",
+          "marker": "roof",
+          "prefab": "assets/bundled/prefabs/fx/fire/oilbarrel-fire.prefab"
+        },
+        {
+          "at": 43,
+          "type": "effect",
+          "label": "11/15 Small oil fireball",
+          "marker": "roof",
+          "prefab": "assets/bundled/prefabs/oilfireballsmall.prefab"
+        },
+        {
+          "at": 47,
+          "type": "effect",
+          "label": "12/15 Oil fireball 2",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/m2bradley/oilfireball2.prefab"
+        },
+        {
+          "at": 51,
+          "type": "effect",
+          "label": "13/15 Static fire 01",
+          "marker": "roof",
+          "prefab": "assets/bundled/prefabs/modding/fx/fire_static_01.prefab"
+        },
+        {
+          "at": 55,
+          "type": "effect",
+          "label": "14/15 Static fire 02",
+          "marker": "roof",
+          "prefab": "assets/bundled/prefabs/modding/fx/fire_static_02.prefab"
+        },
+        {
+          "at": 59,
+          "type": "effect",
+          "label": "15/15 Static fire 03",
+          "marker": "roof",
+          "prefab": "assets/bundled/prefabs/modding/fx/fire_static_03.prefab"
+        }
+      ]
+    };
+    await db.execute(sql`INSERT INTO resil_cinematics (id, definition)
+      VALUES (${fullShowcase.id}, ${JSON.stringify(fullShowcase)}::jsonb) ON CONFLICT (id) DO NOTHING`);
     await db.execute(sql`CREATE TABLE IF NOT EXISTS resil_quests (
       id TEXT PRIMARY KEY, definition JSONB NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
       published BOOLEAN NOT NULL DEFAULT false, updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
