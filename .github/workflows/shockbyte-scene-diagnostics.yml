@@ -29,6 +29,20 @@ jobs:
               try:
                   src = mod.get_bytes(sftp, plugin_dir + "/CopyPaste.cs").decode("utf-8-sig", "replace")
                   print("CopyPaste installed:", len(src), "bytes")
+                  import hashlib, difflib, urllib.request
+                  print("Existing hash",hashlib.sha256(src.encode()).hexdigest())
+                  for n,l in enumerate(src.splitlines()):
+                      if "customColour" in l or "CustomColour" in l:
+                          print("Colour ref",n+1,l.strip())
+                  try:
+                      with urllib.request.urlopen("https://umod.org/plugins/CopyPaste.cs",timeout=12) as resp:
+                          upstream = resp.read(600000).decode("utf-8-sig")
+                      if '[Info("Copy Paste", "misticos"' in upstream:
+                          diff=list(difflib.unified_diff(src.splitlines(),upstream.splitlines(),n=0))
+                          print("Upstream hash",hashlib.sha256(upstream.encode()).hexdigest(),"delta",len(diff))
+                          for ln in diff[:24]: print("CP delta:",ln[:220])
+                  except Exception as err:
+                      print("Upstream unavailable",str(err)[:100])
                   for ln in src.splitlines():
                       if re.search(r'\[Info\(|AddCovalenceCommand\(|AddChatCommand\(|\[ChatCommand\(|\[Command\(|RegisterPermission\(',ln):
                           print("CP source:",ln.strip()[:200])
