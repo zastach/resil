@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
  * Ogg container parsing is deliberately first-party; ffmpeg supplies only the codec.
  * Steam voice framing follows the native packet format verified in Rust; web integration remains a release gate.
  */
-export async function encodeVoicePackets(input: Buffer): Promise<string[]> {
+export async function encodeVoicePackets(input: Buffer, music = false): Promise<string[]> {
   const output = await new Promise<Buffer>((resolve, reject) => {
     const proc = spawn(
       'ffmpeg',
@@ -13,10 +13,12 @@ export async function encodeVoicePackets(input: Buffer): Promise<string[]> {
         '-loglevel',
         'error',
         '-nostdin',
+        '-protocol_whitelist',
+        'pipe',
         '-i',
         'pipe:0',
         '-t',
-        '30.02',
+        music ? '60.02' : '30.02',
         '-ac',
         '1',
         '-ar',
@@ -24,11 +26,11 @@ export async function encodeVoicePackets(input: Buffer): Promise<string[]> {
         '-c:a',
         'libopus',
         '-application',
-        'voip',
+        music ? 'audio' : 'voip',
         '-frame_duration',
         '20',
         '-b:a',
-        '24000',
+        music ? '48000' : '24000',
         '-vbr',
         'off',
         '-f',
@@ -113,12 +115,12 @@ export async function encodeVoicePackets(input: Buffer): Promise<string[]> {
   const preSkip = packets[0].readUInt16LE(10);
   if (
     endGranule <= BigInt(preSkip) ||
-    endGranule - BigInt(preSkip) > 1440000n ||
+    endGranule - BigInt(preSkip) > (music ? 2880000n : 1440000n) ||
     frames.length === 0 ||
-    frames.length > 1501 ||
+    frames.length > (music ? 3001 : 1501) ||
     frames.some((p) => p.length === 0 || p.length > 4096)
   )
-    throw Error('Voice must be 30 seconds or shorter');
+    throw Error(music ? 'Music must be 60 seconds or shorter' : 'Voice must be 30 seconds or shorter');
   const result: string[] = [];
   for (let offset = 0; offset < frames.length; offset += 5) {
     const group = frames.slice(offset, offset + 5);
