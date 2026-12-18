@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.2.1")]
+    [Info("RECinematicStudio", "Rust Empires", "0.2.2")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -145,7 +145,13 @@ namespace Oxide.Plugins
         private bool fetching, pasting;
         private BasePlayer owner;
         private string stageFile, stageScene;
-        private Vector3 stagePoint;
+        private Vector3 stagePoint, stageOrigin;
+        private static bool ReadOffset(string value, out float offset)
+        {
+            return float.TryParse(value, System.Globalization.NumberStyles.AllowDecimalPoint |
+                System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture,
+                out offset) && offset >= -5f && offset <= 5f;
+        }
         private readonly List<BaseEntity> tracked = new List<BaseEntity>();
         private string npcMarker;
         private string current = "idle";
@@ -214,10 +220,10 @@ namespace Oxide.Plugins
             return !BasePlayer.activePlayerList.Any(p => p != null && Vector3.Distance(p.transform.position,stagePoint) < 15f)
                 && !BasePlayer.sleepingPlayerList.Any(p => p != null && Vector3.Distance(p.transform.position,stagePoint) < 15f);
         }
-        private void PasteStage()
+        private bool PasteStage()
         {
             if (CopyPaste == null || !CopyPaste.IsLoaded || pasting || !StageClear() || !Oxide.Core.Interface.Oxide.DataFileSystem.ExistsDatafile("copypaste/" + stageFile)) {
-                Report("Stage blocked: check CopyPaste, saved template and clear players within 15 m. Use /scene reset CONFIRM to retry."); return;
+                Report("Stage blocked: check CopyPaste, saved template and clear players within 15 m. Use /scene reset CONFIRM to retry."); return false;
             }
             pasting = true;
             try {
@@ -229,13 +235,14 @@ namespace Oxide.Plugins
                 var result = CopyPaste.Call("TryPasteFromVector3", stagePoint, 0f, stageFile,
                     new string[] {"autoheight","false","blockcollision",radius,"inventories","false"});
                 if (!(result is bool) || !(bool)result) {
-                    pasting = false; Report("Stage paste rejected: " + (result ?? "no response")); return;
+                    pasting = false; Report("Stage paste rejected: " + (result ?? "no response")); return false;
                 }
                 foreach (var e in prior)
                     if (e != null && !e.IsDestroyed) e.Kill();
                 tracked.RemoveAll(e => e == null || e.IsDestroyed || prior.Contains(e));
                 if (pasting) Report("Stage paste requested: " + stageFile);
-            } catch (Exception e) { pasting = false; Report("Stage reset failed: " + e.Message); }
+                return true;
+            } catch (Exception e) { pasting = false; Report("Stage reset failed: " + e.Message); return false; }
         }
         private void OnPasteFinished(List<BaseEntity> entities, string filename, Oxide.Core.Libraries.Covalence.IPlayer player, Vector3 startPos)
         {
@@ -248,8 +255,8 @@ namespace Oxide.Plugins
         {
             var cmd = a[0];
             if (cmd == "status") {
-                SendReply(p,"0.2.1 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
-                  " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (pasting ? " (pasting)" : "") +
+                SendReply(p,"0.2.2 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
+                  " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (stageFile == null ? "" : " offset " + (stagePoint.y-stageOrigin.y).ToString("F2") + " m") + (pasting ? " (pasting)" : "") +
                   " | markers: " + string.Join(", ",settings.markers.Keys.Take(20).ToArray())); return true;
             }
             if (running || pasting) { SendReply(p,"Scene or paste in progress."); return true; }
@@ -281,21 +288,33 @@ namespace Oxide.Plugins
                 Effect.server.Run(path,pos,Vector3.up); SendReply(p,"Effect preview sent."); return true;
             }
             if (cmd == "detach" && a.Length == 2 && a[1] == "CONFIRM") { tracked.Clear(); stageFile = stageScene = null; armed = null; SendReply(p,"Stage detached; world left unchanged."); return true; }
-            if (cmd == "reset" && a.Length == 2 && a[1] == "CONFIRM") {
+            if (cmd == "reset" && (a.Length == 2 || a.Length == 3) && a[a.Length-1] == "CONFIRM") {
                 if (stageFile == null) SendReply(p,"No managed stage.");
-                else { owner = p; armed = null; PasteStage(); } return true;
+                else {
+                    float height;
+                    var before = stagePoint;
+                    if (a.Length == 3) {
+                        if (!ReadOffset(a[1],out height)) { SendReply(p,"Height is absolute from the marker, -5 to +5 meters."); return true; }
+                        stagePoint = stageOrigin + Vector3.up * height;
+                    }
+                    owner = p; armed = null;
+                    if (!PasteStage()) stagePoint = before;
+                } return true;
             }
             if (a.Length < 2 || (cmd != "stage" && cmd != "arm" && cmd != "rehearse")) return false;
             var list = settings.scenes.Where(s=>s!=null && s.id==a[1]).ToList();
             if (list.Count != 1) { SendReply(p,"Scene not found or ambiguous."); return true; }
             var scene = list[0];
             owner = p;
-            if (cmd == "stage" && a.Length == 5 && a[4] == "CONFIRM") {
+            if (cmd == "stage" && (a.Length == 5 || a.Length == 6) && a[a.Length-1] == "CONFIRM") {
                 Vector3 pos;
                 if (stageFile != null || !Key(a[2]) || !Point(a[3],out pos) || CopyPaste == null) {
                     SendReply(p,"Need CopyPaste, a valid file and marker, and no existing managed stage."); return true;
                 }
-                stagePoint = pos;
+                float height = 0f;
+                if (a.Length == 6 && !ReadOffset(a[4], out height)) { SendReply(p,"Use a height from -5 to +5 meters, e.g. 0.10."); return true; }
+                stageOrigin = pos;
+                stagePoint = pos + Vector3.up * height;
                 if (!StageClear()) { SendReply(p,"Clear players within 15 m first."); return true; }
                 stageFile = a[2]; stageScene = scene.id; armed = null; PasteStage();
                 if (!pasting && tracked.Count == 0) { stageFile = stageScene = null; SendReply(p,"No stage placed. Retry /scene stage after correcting the issue."); }
@@ -371,7 +390,7 @@ namespace Oxide.Plugins
                 return;
             }
             if (args.Length == 0) {
-                SendReply(player, "/scene list | status | mark <name> | bindrf | fx <prefab> [marker]\n/scene sync <id> | apply <id> | dry <id> | rehearse <id> | live <id> CONFIRM | stop\n/scene arm <id> [npcMarker] CONFIRM | stage <id> <file> <marker> CONFIRM | reset CONFIRM | detach CONFIRM");
+                SendReply(player, "/scene list | status | mark <name> | bindrf | fx <prefab> [marker]\n/scene sync <id> | apply <id> | dry <id> | rehearse <id> | live <id> CONFIRM | stop\n/scene arm <id> [npcMarker] CONFIRM | stage <id> <file> <marker> [height] CONFIRM | reset [height] CONFIRM | detach CONFIRM");
                 return;
             }
             if (args[0] == "stop") { Stop(); SendReply(player, pasting ? "Disarmed. CopyPaste is already running." : "Stopped and disarmed."); return; }
