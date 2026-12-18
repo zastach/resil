@@ -520,7 +520,7 @@ export default typedPlugin(async (server) => {
     cues: z.array(z.object({
       at: z.number().nonnegative(), type: z.enum(['effect','note','rf']),
       label: z.string().max(160).default(''),
-      frequency: z.number().int().min(0).max(9999).optional(),
+      frequency: z.number().int().min(0).max(999999).optional(),
       seconds: z.number().nonnegative().max(600).optional(),
       offsetX: z.number().min(-50).max(50).optional(),
       offsetY: z.number().min(-50).max(50).optional(),

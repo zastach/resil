@@ -32,7 +32,7 @@ function validate(scenes=config.scenes){
    const p=s.id+' cue '+(i+1)+': ';
    if(!Number.isFinite(c.at)||c.at<0||c.at>=s.duration)errors.push(p+'outside timeline.');
    if(c.type==='rf'){
-    if(!Number.isInteger(c.frequency)||c.frequency<1||c.frequency>9999||!Number.isFinite(c.seconds)||c.seconds<.2||c.at+c.seconds>=s.duration)errors.push(p+'invalid RF pulse.');
+    if(!Number.isInteger(c.frequency)||c.frequency<1||c.frequency>999999||!Number.isFinite(c.seconds)||c.seconds<.2||c.at+c.seconds>=s.duration)errors.push(p+'invalid RF pulse.');
     if(s.cues.some((o,j)=>j<i&&o.type==='rf'&&o.frequency===c.frequency&&o.at<=c.at+c.seconds&&c.at<=o.at+o.seconds))errors.push(p+'overlapping RF pulses.');
    }else if(c.type==='effect'){
     if([c.offsetX??0,c.offsetY??0,c.offsetZ??0].some(v=>!Number.isFinite(v)||Math.abs(v)>50))errors.push(p+'offsets must be within 50 meters.');
