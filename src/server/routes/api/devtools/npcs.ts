@@ -60,6 +60,168 @@ function setup() {
     await db.execute(sql`CREATE TABLE IF NOT EXISTS resil_cinematics (id TEXT PRIMARY KEY, definition JSONB NOT NULL, revision INTEGER NOT NULL DEFAULT 1)`);
     // Retain legacy data solely to identify untouched examples. Never replace an edited scene.
     // Seed once without overwriting edits or an existing scene with this ID.
+    const salvo = {
+      "id": "1812-salvo",
+      "duration": 44.266,
+      "cues": [
+        {
+          "at": 6.21,
+          "type": "effect",
+          "label": "First flare",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 7.79,
+          "type": "effect",
+          "label": "Answer",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/m2bradley/effects/bradley_explosion.prefab"
+        },
+        {
+          "at": 11.65,
+          "type": "effect",
+          "label": "Second flare",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 14.36,
+          "type": "effect",
+          "label": "Downbeat",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion large.prefab"
+        },
+        {
+          "at": 16.48,
+          "type": "effect",
+          "label": "Pickup",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 18.55,
+          "type": "effect",
+          "label": "Brass",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/m2bradley/effects/bradley_explosion.prefab"
+        },
+        {
+          "at": 21.59,
+          "type": "effect",
+          "label": "Call",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 22.46,
+          "type": "effect",
+          "label": "Echo",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 23.5,
+          "type": "effect",
+          "label": "March begins",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/patrol helicopter/effects/heli_explosion.prefab"
+        },
+        {
+          "at": 25.12,
+          "type": "effect",
+          "label": "March I",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 26.73,
+          "type": "effect",
+          "label": "March II",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/m2bradley/effects/bradley_explosion.prefab"
+        },
+        {
+          "at": 28.05,
+          "type": "effect",
+          "label": "March III",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 29.36,
+          "type": "effect",
+          "label": "March IV",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/m2bradley/effects/bradley_explosion.prefab"
+        },
+        {
+          "at": 30.61,
+          "type": "effect",
+          "label": "Rising I",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 31.9,
+          "type": "effect",
+          "label": "Rising II",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 33.15,
+          "type": "effect",
+          "label": "Pickup",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 33.82,
+          "type": "effect",
+          "label": "Double I",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/m2bradley/effects/bradley_explosion.prefab"
+        },
+        {
+          "at": 34.3,
+          "type": "effect",
+          "label": "Double II",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion large.prefab"
+        },
+        {
+          "at": 36.21,
+          "type": "effect",
+          "label": "Afterglow",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 38.88,
+          "type": "effect",
+          "label": "Last call",
+          "marker": "roof",
+          "prefab": "assets/prefabs/npc/patrol helicopter/effects/heli_explosion.prefab"
+        },
+        {
+          "at": 41.27,
+          "type": "effect",
+          "label": "Last flare",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion flame.prefab"
+        },
+        {
+          "at": 43.69,
+          "type": "effect",
+          "label": "Final chord",
+          "marker": "roof",
+          "prefab": "assets/content/effects/explosions/explosion large.prefab"
+        }
+      ]
+    };
+    await db.execute(sql`INSERT INTO resil_cinematics (id,definition)
+      VALUES (${salvo.id},${JSON.stringify(salvo)}::jsonb) ON CONFLICT (id) DO NOTHING`);
     const showcase = {
       "id": "fx-showcase",
       "duration": 28,
