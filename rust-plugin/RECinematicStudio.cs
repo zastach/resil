@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.2.3")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.0")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -25,6 +25,7 @@ namespace Oxide.Plugins
         private class Scene
         {
             public string id = "scene";
+            public List<string> music;
             public string quest = "";
             public int step = 1;
             public float duration = 45;
@@ -95,8 +96,14 @@ namespace Oxide.Plugins
 
         private void Unload() { Stop(); }
 
+        private int musicTicket;
+        private ulong musicListener;
         private void Stop()
         {
+            if (musicTicket != 0) {
+                if (TalkingNpc != null && TalkingNpc.IsLoaded) TalkingNpc.Call("EndSceneMusic",musicListener,musicTicket);
+                musicTicket = 0;
+            }
             current = "idle"; armed = null;
             generation++;
             running = false;
@@ -182,17 +189,22 @@ namespace Oxide.Plugins
             Action<int,string> complete = (code,body) => {
                 fetching = false;
                 if (admin == null || !admin.IsConnected) return;
-                if (code != 200 || string.IsNullOrEmpty(body) || body.Length > 160000) {
+                if (code != 200 || string.IsNullOrEmpty(body) || body.Length > 900000) {
                     SendReply(admin,"Sync failed: HTTP " + code + ". Existing scenes unchanged."); return;
                 }
                 try {
                     var doc = Newtonsoft.Json.Linq.JObject.Parse(body);
                     var s = doc["scene"].ToObject<Scene>();
                     if (s == null || s.id != id) throw new Exception("Scene ID mismatch.");
+                    var track = doc["soundtrack"] as Newtonsoft.Json.Linq.JObject;
+                    if (track != null) {
+                        s.music = track["packets"].ToObject<List<string>>();
+                        if (s.music == null || s.music.Count < 1 || s.music.Count > 601) throw new Exception("Invalid music.");
+                    }
                     revision = (int)doc["revision"];
                     pending = s;
                     var issue = Validate(s,false);
-                    SendReply(admin,"Staged " + id + " r" + revision + ", " + s.cues.Count + " cues. " +
+                    SendReply(admin,"Staged " + id + " r" + revision + ", " + s.cues.Count + " cues, " + (s.music == null ? "no music. " : "soundtrack ready. ") +
                         (issue ?? "Use /scene apply " + id));
                 } catch { pending = null; SendReply(admin,"Invalid scene response."); }
             };
@@ -200,24 +212,24 @@ namespace Oxide.Plugins
                 fetching = false; SendReply(admin,"Check TalkingNpc version and StudioRuntimeToken.");
             }
         }
-        private void Trigger(Scene s)
+        private void Trigger(Scene s, BasePlayer participant)
         {
             if (s == null || running || pasting) return;
             var error = Validate(s,true);
             if (error != null) { Report(error); return; }
             armed = null;
-            Start(s,true);
+            Start(s,true,false,participant);
         }
         private void OnREQuestObjective(BasePlayer player,string quest,int step)
         {
-            if (armed != null && npcMarker == null && armed.quest == quest && armed.step == step) Trigger(armed);
+            if (armed != null && npcMarker == null && armed.quest == quest && armed.step == step) Trigger(armed,player);
         }
         private void OnNpcConversationEnded(BaseEntity npc, BasePlayer player)
         {
             Vector3 point;
             if (armed != null && npcMarker != null && npc != null && player != null && player.IsConnected &&
                 Point(npcMarker,out point) && Vector3.Distance(point,npc.transform.position) <= 1.5f &&
-                Vector3.Distance(player.transform.position,point) < 5f) Trigger(armed);
+                Vector3.Distance(player.transform.position,point) < 5f) Trigger(armed,player);
         }
         private bool StageClear()
         {
@@ -259,7 +271,7 @@ namespace Oxide.Plugins
         {
             var cmd = a[0];
             if (cmd == "status") {
-                SendReply(p,"0.2.3 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
+                SendReply(p,"0.3.0 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
                   " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (stageFile == null ? "" : " offset " + (stagePoint.y-stageOrigin.y).ToString("F2") + " m") + (pasting ? " (pasting)" : "") +
                   " | markers: " + string.Join(", ",settings.markers.Keys.Take(20).ToArray())); return true;
             }
@@ -338,10 +350,41 @@ namespace Oxide.Plugins
             return false;
         }
 
-        private void Start(Scene s, bool live, bool rehearsal = false)
+        private void Start(Scene s, bool live, bool rehearsal = false, BasePlayer participant = null)
         {
             var run = ++generation;
             running = true; armed = null;
+            current = s.id + (live ? " LIVE" : rehearsal ? " REHEARSAL" : " DRY");
+            if (s.music != null && (live || rehearsal)) {
+                var listener = participant ?? owner;
+                if (listener == null || !listener.IsConnected || TalkingNpc == null || !TalkingNpc.IsLoaded) {
+                    Report("Music requires a connected listener and TalkingNpc."); Stop(); return;
+                }
+                musicListener = listener.userID;
+                current = s.id + " · loading music";
+                // Let any closing dialogue release its voice source before preparing.
+                timer.Once(0.15f, () => {
+                    if (!running || run != generation) return;
+                    var ticket = TalkingNpc?.Call("PrepareSceneMusic",listener,s.music);
+                    if (!(ticket is int) || (int)ticket == 0) {
+                        Report("Music not ready. Close NPC dialogue and check TalkingNpc version."); Stop(); return;
+                    }
+                    musicTicket = (int)ticket;
+                    timer.Once(0.65f, () => {
+                        if (!running || run != generation) return;
+                        if (!object.Equals(TalkingNpc?.Call("BeginSceneMusic",listener,musicTicket),true)) {
+                            Report("Music startup failed; no cues fired."); Stop(); return;
+                        }
+                        BeginTimeline(s,live,rehearsal,run);
+                    });
+                });
+                return;
+            }
+            BeginTimeline(s,live,rehearsal,run);
+        }
+
+        private void BeginTimeline(Scene s,bool live,bool rehearsal,int run)
+        {
             current = s.id + (live ? " LIVE" : rehearsal ? " REHEARSAL" : " DRY");
             Report("Scene " + s.id + " started (" + (live ? "LIVE" : rehearsal ? "REHEARSAL" : "DRY") + ")");
             foreach (var cue in s.cues.OrderBy(c => c.at))
@@ -372,6 +415,8 @@ namespace Oxide.Plugins
             }
             timer.Once(s.duration, () => {
                 if (run != generation) return;
+                // Allow the last packet to drain at a natural end, but cut longer tracks.
+                if (s.music != null && s.music.Count * 0.1f <= s.duration + 0.11f) musicTicket = 0;
                 Stop();
                 Report("Scene " + s.id + " finished.");
                 if (live && stageScene == s.id && stageFile != null && tracked.Count > 0) PasteStage();

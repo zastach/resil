@@ -528,6 +528,81 @@ namespace Oxide.Plugins
                 ? quest.Title + " — Next: " + quest.Objectives[step + 1]
                 : "Quest completed: " + quest.Title);
 
+        // Cinematics reuse the voice helper without registering a dialogue session.
+        private int PrepareSceneMusic(BasePlayer listener, List<string> encoded)
+        {
+            if (voiceUnloading || listener == null || !listener.IsConnected || encoded == null ||
+                encoded.Count < 1 || encoded.Count > 601 || talkingSources.ContainsKey(listener.userID)) return 0;
+            var packets = new List<byte[]>(encoded.Count);
+            foreach (var frame in encoded)
+            {
+                if (string.IsNullOrEmpty(frame) || frame.Length > 1500) return 0;
+                byte[] packet;
+                try { packet = Convert.FromBase64String(frame); } catch (FormatException) { return 0; }
+                if (!SetGeneratedVoiceIdentity(packet,listener.userID)) return 0;
+                packets.Add(packet);
+            }
+            StopVoice(listener);
+            var speaker = GetStudioSpeaker(listener, listener, false, StudioSpeakerStartupDelay);
+            if (speaker == null) return 0;
+            var id = listener.userID;
+            int ticket = playbackGeneration[id];
+            scenePackets[id] = packets;
+            timer.Once(3f, () => {
+                if (scenePackets.TryGetValue(id,out var queued) && ReferenceEquals(queued,packets))
+                    EndSceneMusic(id,ticket);
+            });
+            return ticket;
+        }
+        private readonly Dictionary<ulong,List<byte[]>> scenePackets = new Dictionary<ulong,List<byte[]>>();
+        private void EndSceneMusic(ulong id, int ticket)
+        {
+            if (!playbackGeneration.TryGetValue(id,out var g) || g != ticket) return;
+            scenePackets.Remove(id);
+            RemoveStudioSpeaker(id);
+        }
+        private bool BeginSceneMusic(BasePlayer listener, int ticket)
+        {
+            if (listener == null || !listener.IsConnected) return false;
+            var id = listener.userID;
+            if (!playbackGeneration.TryGetValue(id,out var g) || g != ticket ||
+                !studioSpeakers.TryGetValue(id,out var speaker) || speaker == null || speaker.IsDestroyed ||
+                speaker.net == null || !scenePackets.TryGetValue(id,out var packets)) return false;
+            scenePackets.Remove(id);
+            int index = 0;
+            Oxide.Plugins.Timer ticker = null;
+            Action emit = () =>
+            {
+                if (listener == null || !listener.IsConnected || speaker == null || speaker.IsDestroyed ||
+                    speaker.net == null || !playbackGeneration.TryGetValue(id,out var active) || active != ticket ||
+                    !studioSpeakers.TryGetValue(id,out var helper) || helper != speaker)
+                {
+                    if (ticker != null) ticker.Destroy();
+                    EndSceneMusic(id,ticket);
+                    return;
+                }
+                try
+                {
+                    var writer = Network.Net.sv.StartWrite();
+                    writer.PacketID(Network.Message.Type.VoiceData);
+                    writer.EntityID(speaker.net.ID);
+                    writer.BytesWithSize(packets[index++]);
+                    writer.Send(new Network.SendInfo(listener.Connection) { priority = Network.Priority.Immediate });
+                    if (index == packets.Count) timer.Once(0.6f,()=>EndSceneMusic(id,ticket));
+                }
+                catch (Exception err)
+                {
+                    if (ticker != null) ticker.Destroy();
+                    EndSceneMusic(id,ticket);
+                    PrintWarning("Cinematic sound failed: " + err.Message);
+                }
+            };
+            emit();
+            if (index == 0 || !studioSpeakers.ContainsKey(id)) return false;
+            if (packets.Count > 1) ticker = timer.Repeat(0.1f,packets.Count-1,emit);
+            return true;
+        }
+
         private bool FetchPublishedCinematic(string id, System.Action<int,string> completed)
         {
             if (completed == null || string.IsNullOrEmpty(id) ||
@@ -2429,6 +2504,7 @@ namespace Oxide.Plugins
 
         private void RemoveStudioSpeaker(ulong listenerId)
         {
+            scenePackets.Remove(listenerId);
             studioSpeakerSources.Remove(listenerId);
             studioSpeakerReadyAt.Remove(listenerId);
             studioSpeakerFrame.Remove(listenerId);
@@ -2458,7 +2534,7 @@ namespace Oxide.Plugins
             // Use the saved local anchor if configured, otherwise the previous 3m offset.
             Vector3 speakerPosition = source.transform.position - Vector3.up * 3f;
             var sourcePlayer = source as BasePlayer;
-            if (sourcePlayer != null && !string.IsNullOrEmpty(sourcePlayer.displayName) &&
+            if (sourcePlayer != null && sourcePlayer != listener && !string.IsNullOrEmpty(sourcePlayer.displayName) &&
                 TalkerSpawnsData.TryGetValue(sourcePlayer.displayName.ToLowerInvariant(), out var direct) &&
                 IsStudioTalker(direct) && direct.StudioDirectVoice)
             {
@@ -2469,7 +2545,7 @@ namespace Oxide.Plugins
                 studioSpeakerFrame[listenerId] = 0;
                 return sourcePlayer;
             }
-            if (sourcePlayer != null && !string.IsNullOrEmpty(sourcePlayer.displayName) &&
+            if (sourcePlayer != null && sourcePlayer != listener && !string.IsNullOrEmpty(sourcePlayer.displayName) &&
                 TalkerSpawnsData.TryGetValue(sourcePlayer.displayName.ToLowerInvariant(), out var saved) &&
                 IsStudioTalker(saved) && string.IsNullOrEmpty(saved.Monument) &&
                 saved.StudioVoiceAnchorOffset.HasValue)
