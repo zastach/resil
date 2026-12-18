@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.0")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.1")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -126,7 +126,7 @@ namespace Oxide.Plugins
                 if (c == null || !Finite(c.at) || c.at < 0 || c.at >= s.duration) return "Cue outside timeline.";
                 if (c.type == "rf")
                 {
-                    if (c.frequency < 1 || c.frequency > 9999 || !Finite(c.seconds) || c.seconds < 0.2f || c.at + c.seconds >= s.duration)
+                    if (c.frequency < 1 || c.frequency > 999999 || !Finite(c.seconds) || c.seconds < 0.2f || c.at + c.seconds >= s.duration)
                         return "Invalid RF pulse or pulse extends to scene end.";
                     if (live && (transmitter == null || transmitter.IsDestroyed || radio == null))
                         return "Bind a dedicated unpowered RF broadcaster before live mode.";
@@ -267,15 +267,90 @@ namespace Oxide.Plugins
             tracked.AddRange(entities.Where(e => e != null && !(e is BasePlayer) && !e.IsDestroyed));
             Report("Stage ready: " + tracked.Count + " tracked entities.");
         }
+        private class SetAnchor
+        {
+            public string file;
+            public Marker origin;
+            public float rotationCorrection;
+            public int entities;
+        }
+        private class SetSnapshot
+        {
+            public Marker roof;
+            public SetAnchor stage, viewing;
+            public Dictionary<string, Marker> offsets = new Dictionary<string, Marker>();
+        }
+        private readonly Dictionary<ulong,Dictionary<string,SetAnchor>> setDrafts =
+            new Dictionary<ulong,Dictionary<string,SetAnchor>>();
+        private static Marker AsMarker(Vector3 v) => new Marker { x=v.x, y=v.y, z=v.z };
+        private static Vector3 Vec(Marker m) => new Vector3(m.x,m.y,m.z);
+        private static float TemplateNumber(Newtonsoft.Json.Linq.JToken token)
+        {
+            float value;
+            if (token == null || !float.TryParse(token.ToString(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out value) || float.IsNaN(value) || float.IsInfinity(value))
+                throw new Exception("Invalid template transform.");
+            return value;
+        }
+        private SetAnchor ReadAnchor(string file, Vector3 roof)
+        {
+            var fs = Oxide.Core.Interface.Oxide.DataFileSystem;
+            var path = "copypaste/" + file;
+            if (!fs.ExistsDatafile(path)) throw new Exception("CopyPaste file missing: " + file);
+            var doc = fs.ReadObject<Newtonsoft.Json.Linq.JObject>(path);
+            var defaults = doc["default"];
+            var pos = defaults["position"];
+            var entities = doc["entities"] as Newtonsoft.Json.Linq.JArray;
+            if (entities == null || entities.Count == 0) throw new Exception("Template is empty.");
+            var world = new Vector3(TemplateNumber(pos["x"]),TemplateNumber(pos["y"]),TemplateNumber(pos["z"]));
+            return new SetAnchor { file=file, origin=AsMarker(world-roof),
+                rotationCorrection=TemplateNumber(defaults["rotationdiff"]), entities=entities.Count };
+        }
+        private void CaptureSet(BasePlayer p,string[] a)
+        {
+            Vector3 roof;
+            if (!Point("roof",out roof)) { SendReply(p,"Mark the roof center first: /scene mark roof"); return; }
+            try {
+                Dictionary<string,SetAnchor> draft;
+                if (!setDrafts.TryGetValue(p.userID,out draft))
+                    setDrafts[p.userID] = draft = new Dictionary<string,SetAnchor>();
+                if (a[0]=="anchor") {
+                    if (a.Length!=2 || !Key(a[1])) { SendReply(p,"/scene anchor <CopyPaste filename>"); return; }
+                    var entry=ReadAnchor(a[1],roof);
+                    draft[a[1]]=entry;
+                    SendReply(p,"Captured " + entry.file + " (" + entry.entities + " entities). Origin relative to roof: " + Vec(entry.origin).ToString("F2"));
+                    return;
+                }
+                if (a.Length!=2 || a[1]!="set" || !draft.ContainsKey("oldbailey") || !draft.ContainsKey("oldbaileyviewing")) {
+                    SendReply(p,"Anchor oldbailey and oldbaileyviewing first, then /scene save set."); return;
+                }
+                var result = new SetSnapshot { roof=AsMarker(roof) };
+                foreach (var key in new[]{"oldbailey","oldbaileyviewing"}) {
+                    var fresh=ReadAnchor(key,roof);
+                    if (JsonConvert.SerializeObject(fresh)!=JsonConvert.SerializeObject(draft[key])) {
+                        SendReply(p,"Template or roof changed. Repeat /scene anchor " + key); return;
+                    }
+                    if (key=="oldbailey") result.stage=fresh; else result.viewing=fresh;
+                }
+                foreach (var pair in settings.markers) {
+                    Vector3 point;
+                    if (Point(pair.Key,out point)) result.offsets[pair.Key]=AsMarker(point-roof);
+                }
+                Oxide.Core.Interface.Oxide.DataFileSystem.WriteObject("RECinematicStudio/Sets/oldbailey",result);
+                SendReply(p,"Saved set: " + result.stage.entities + " stage, " + result.viewing.entities +
+                    " viewing, " + result.offsets.Count + " markers. No structures changed.");
+            } catch (Exception err) { SendReply(p,"Set capture failed: " + err.Message); }
+        }
         private bool Extra(BasePlayer p,string[] a)
         {
             var cmd = a[0];
             if (cmd == "status") {
-                SendReply(p,"0.3.0 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
+                SendReply(p,"0.3.1 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
                   " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (stageFile == null ? "" : " offset " + (stagePoint.y-stageOrigin.y).ToString("F2") + " m") + (pasting ? " (pasting)" : "") +
                   " | markers: " + string.Join(", ",settings.markers.Keys.Take(20).ToArray())); return true;
             }
             if (running || pasting) { SendReply(p,"Scene or paste in progress."); return true; }
+            if (cmd == "anchor" || cmd == "save") { CaptureSet(p,a); return true; }
             if (cmd == "sync" && a.Length == 2) { FetchScene(p,a[1]); return true; }
             if (cmd == "apply" && a.Length == 2) {
                 if (pending == null || pending.id != a[1]) { SendReply(p,"Sync this scene first."); return true; }
@@ -439,7 +514,7 @@ namespace Oxide.Plugins
                 return;
             }
             if (args.Length == 0) {
-                SendReply(player, "/scene list | status | mark <name> | bindrf | fx <prefab> [marker]\n/scene sync <id> | apply <id> | dry <id> | rehearse <id> | live <id> CONFIRM | stop\n/scene arm <id> [npcMarker] CONFIRM | stage <id> <file> <marker> [height] CONFIRM | reset [height] CONFIRM | detach CONFIRM");
+                SendReply(player, "/scene anchor <file> | save set\n/scene list | status | mark <name> | bindrf | fx <prefab> [marker]\n/scene sync <id> | apply <id> | dry <id> | rehearse <id> | live <id> CONFIRM | stop\n/scene arm <id> [npcMarker] CONFIRM | stage <id> <file> <marker> [height] CONFIRM | reset [height] CONFIRM | detach CONFIRM");
                 return;
             }
             if (args[0] == "stop") { Stop(); SendReply(player, pasting ? "Disarmed. CopyPaste is already running." : "Stopped and disarmed."); return; }
