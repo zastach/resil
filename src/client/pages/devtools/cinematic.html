@@ -35,6 +35,7 @@ function validate(scenes=config.scenes){
     if(!Number.isInteger(c.frequency)||c.frequency<1||c.frequency>9999||!Number.isFinite(c.seconds)||c.seconds<.2||c.at+c.seconds>=s.duration)errors.push(p+'invalid RF pulse.');
     if(s.cues.some((o,j)=>j<i&&o.type==='rf'&&o.frequency===c.frequency&&o.at<=c.at+c.seconds&&c.at<=o.at+o.seconds))errors.push(p+'overlapping RF pulses.');
    }else if(c.type==='effect'){
+    if([c.offsetX??0,c.offsetY??0,c.offsetZ??0].some(v=>!Number.isFinite(v)||Math.abs(v)>50))errors.push(p+'offsets must be within 50 meters.');
     if(!/^[a-zA-Z0-9_-]{1,80}$/.test(c.marker||''))errors.push(p+'enter a marker name.');
     if(!/^assets\/.+\.prefab$/.test(c.prefab||''))errors.push(p+'enter the full effect prefab path.');
    }else if(c.type!=='note')errors.push(p+'unsupported cue type.');
@@ -63,7 +64,10 @@ function render(){
  for(const [name,path] of [['Custom',''],['Bradley burst','assets/prefabs/npc/m2bradley/effects/bradley_explosion.prefab'],['Helicopter burst','assets/prefabs/npc/patrol helicopter/effects/heli_explosion.prefab'],['Large burst','assets/content/effects/explosions/explosion large.prefab'],['Flame','assets/content/effects/explosions/explosion flame.prefab'],["Distant nuke","assets/content/effects/explosions/nukedistant/nukedistant.prefab"],["Fire burst","assets/bundled/prefabs/fx/fire_explosion.prefab"],["Fire V2","assets/bundled/prefabs/fx/fire/fire_v2.prefab"],["Fire V3","assets/bundled/prefabs/fx/fire/fire_v3.prefab"],["Oil barrel flame","assets/bundled/prefabs/fx/fire/oilbarrel-fire.prefab"],["Small oil fireball","assets/bundled/prefabs/oilfireballsmall.prefab"],["Oil fireball 2","assets/prefabs/npc/m2bradley/oilfireball2.prefab"],["Static fire 01","assets/bundled/prefabs/modding/fx/fire_static_01.prefab"],["Static fire 02","assets/bundled/prefabs/modding/fx/fire_static_02.prefab"]]){
  const opt=el('option',name);opt.value=path;opt.selected=path===c.prefab;preset.append(opt)}
  preset.onchange=()=>{c.prefab=preset.value;render()};label.append(preset);
- p.append(field('Location marker',c.marker,v=>c.marker=v),label,field('Effect prefab',c.prefab,v=>c.prefab=v))
+ p.append(field('Location marker',c.marker,v=>c.marker=v),label,field('Effect prefab',c.prefab,v=>c.prefab=v),
+ field('East / west offset (m)',c.offsetX??0,v=>c.offsetX=v,'number','0.1'),
+ field('Height above marker (m)',c.offsetY??0,v=>c.offsetY=v,'number','0.1'),
+ field('North / south offset (m)',c.offsetZ??0,v=>c.offsetZ=v,'number','0.1'))
  }
  const del=el('button','Delete cue');del.onclick=()=>{s.cues.splice(selected,1);selected=-1;render()};p.append(del)}
  $('markers').replaceChildren(...Object.entries(config.markers).map(([name,m])=>{const n=el('p',name+' ('+m.x+', '+m.y+', '+m.z+')');n.className='muted';return n}));renderTimeline();draw();validation();
