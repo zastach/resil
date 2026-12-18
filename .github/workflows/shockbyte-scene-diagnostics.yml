@@ -27,6 +27,14 @@ jobs:
               print("Installed source matches repository:", mod.get_bytes(sftp, plugin) == release["RECinematicStudio.cs"])
               oxide = posixpath.dirname(plugin_dir)
               try:
+                  src = mod.get_bytes(sftp, plugin_dir + "/CopyPaste.cs").decode("utf-8-sig", "replace")
+                  print("CopyPaste installed:", len(src), "bytes")
+                  for ln in src.splitlines():
+                      if re.search(r'\[Info\(|AddCovalenceCommand\(|AddChatCommand\(|\[ChatCommand\(|\[Command\(|RegisterPermission\(',ln):
+                          print("CP source:",ln.strip()[:200])
+              except OSError:
+                  print("CopyPaste.cs not found")
+              try:
                   sftp.stat(oxide + "/config/RECinematicStudio.json")
                   import json
                   cfg = json.loads(mod.get_bytes(sftp, oxide + "/config/RECinematicStudio.json").decode("utf-8-sig"))
@@ -50,7 +58,7 @@ jobs:
                       with sftp.open(folder + "/" + f.filename, "rb") as remote:
                           remote.seek(max(0, (f.st_size or 0)-2000000))
                           lines = remote.read().decode("utf-8", "replace").splitlines()
-                      matches = [line for line in lines if "[RECinematicStudio]" in line or (re.search(r"RECinematicStudio|Scene runtime ready|TalkingNpc(?:\.cs| v|:| was)|compiling TalkingNpc", line, re.I) and re.search(r"compile|error|exception|load|failed|warning|conflict|runtime ready", line, re.I)) or re.search(r"\bScene lamp-test (?:started \(DRY\)|finished\.)|\[lamp-test \+[^\]]+\] rf Test lamp", line)]
+                      matches = [line for line in lines if ("copypaste" in line.lower() and re.search(r"error|compile|load|failed|exception|conflict|registered",line,re.I)) or "[RECinematicStudio]" in line or (re.search(r"RECinematicStudio|Scene runtime ready|TalkingNpc(?:\.cs| v|:| was)|compiling TalkingNpc", line, re.I) and re.search(r"compile|error|exception|load|failed|warning|conflict|runtime ready", line, re.I)) or re.search(r"\bScene lamp-test (?:started \(DRY\)|finished\.)|\[lamp-test \+[^\]]+\] rf Test lamp", line)]
                       if matches:
                           print("Relevant log:", f.filename)
                           for line in matches[-30:]:
