@@ -26,10 +26,6 @@ jobs:
               plugin = plugin_dir + "/RECinematicStudio.cs"
               print("Installed source matches repository:", mod.get_bytes(sftp, plugin) == release["RECinematicStudio.cs"])
               oxide = posixpath.dirname(plugin_dir)
-              cp = mod.get_bytes(sftp, plugin_dir + "/CopyPaste.cs").decode("utf-8-sig").splitlines()
-              for i,l in enumerate(cp):
-                  if re.search(r'TryPasteFromVector3|OnPasteFinished|blockcollision|CheckCollision|PasteLoop\(|case "inventories"|case "autoheight"|case "blockcollision"|OnPasteStart|OnPasteBegin',l,re.I):
-                      print("API:",i+1," ".join(x.strip() for x in cp[i:i+6])[:420])
               try:
                   sftp.stat(oxide + "/config/RECinematicStudio.json")
                   import json
