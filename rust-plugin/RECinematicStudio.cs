@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.2.2")]
+    [Info("RECinematicStudio", "Rust Empires", "0.2.3")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -39,6 +39,7 @@ namespace Oxide.Plugins
             public float seconds = 1;
             public string marker = "";
             public string prefab = "";
+            public float offsetX, offsetY, offsetZ;
         }
         private const string AdminPermission = "recinematicstudio.admin";
         private Settings settings;
@@ -131,6 +132,9 @@ namespace Oxide.Plugins
                         return "Unknown marker: " + c.marker;
                     if (string.IsNullOrEmpty(c.prefab) || !c.prefab.StartsWith("assets/", StringComparison.Ordinal) || !c.prefab.EndsWith(".prefab", StringComparison.Ordinal))
                         return "Enter a complete Rust effect prefab path.";
+                    if (!Finite(c.offsetX) || !Finite(c.offsetY) || !Finite(c.offsetZ) ||
+                        Math.Abs(c.offsetX) > 50f || Math.Abs(c.offsetY) > 50f || Math.Abs(c.offsetZ) > 50f)
+                        return "Effect offsets must be within 50 meters per axis.";
                     if (StringPool.Get(c.prefab) == 0) return "Unknown effect: " + c.prefab;
                 }
                 else if (c.type != "note") return "Unsupported cue: " + c.type;
@@ -255,7 +259,7 @@ namespace Oxide.Plugins
         {
             var cmd = a[0];
             if (cmd == "status") {
-                SendReply(p,"0.2.2 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
+                SendReply(p,"0.2.3 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
                   " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (stageFile == null ? "" : " offset " + (stagePoint.y-stageOrigin.y).ToString("F2") + " m") + (pasting ? " (pasting)" : "") +
                   " | markers: " + string.Join(", ",settings.markers.Keys.Take(20).ToArray())); return true;
             }
@@ -347,10 +351,10 @@ namespace Oxide.Plugins
                     if (!running || run != generation) return;
                     try
                     {
-                        Report("[" + s.id + " +" + c.at.ToString("F3") + "s] " + c.type + " " + c.label);
+                        if (s.cues.Count <= 30 || c.type != "effect") Report("[" + s.id + " +" + c.at.ToString("F3") + "s] " + c.type + " " + c.label);
                         if (!live && !(rehearsal && c.type == "effect")) return;
                         if (c.type == "effect")
-                            { var m = settings.markers[c.marker]; Effect.server.Run(c.prefab, new Vector3(m.x, m.y, m.z), Vector3.up); }
+                            { var m = settings.markers[c.marker]; Effect.server.Run(c.prefab, new Vector3(m.x + c.offsetX, m.y + c.offsetY, m.z + c.offsetZ), Vector3.up); }
                         if (c.type == "rf")
                         {
                             if (transmitter == null || transmitter.IsDestroyed || radio == null) throw new Exception("RF source lost.");
