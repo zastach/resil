@@ -28,15 +28,15 @@ jobs:
               oxide = posixpath.dirname(plugin_dir)
               import json
               cp = mod.get_bytes(sftp, plugin_dir + "/CopyPaste.cs").decode("utf-8-sig").splitlines()
+              for name in ("oldbailey","oldbaileyviewing"):
+                  try:
+                      tpl=json.loads(mod.get_bytes(sftp,oxide+"/data/copypaste/"+name+".json").decode("utf-8-sig"))
+                      ents=tpl.get("entities",[])
+                      print("Set info:",name,len(ents),list(tpl.keys()),list(tpl.get("default",{}).keys()),type(tpl.get("default",{}).get("rotationdiff")).__name__)
+                  except Exception as exc: print("Set info:",name,type(exc).__name__)
               for i,l in enumerate(cp):
-                  if "_copyLayer" in l or "autoHeight" in l and i>5000 or "CheckCollision(" in l or "startPos =" in l and i>5000:
-                      print("CPU:",i+1," ".join(x.strip() for x in cp[i:i+4])[:450])
-              try:
-                  tpl=json.loads(mod.get_bytes(sftp,oxide+"/data/copypaste/testbuilding.json").decode("utf-8-sig"))
-                  ents=tpl.get("entities",[])
-                  print("CPU: template",len(ents),[(e.get("prefabname"),e.get("pos")) for e in ents[:5]])
-                  print("CPU: bounds",[(min(float(e["pos"][d]) for e in ents),max(float(e["pos"][d]) for e in ents)) for d in "xyz"])
-              except Exception as exc: print("CPU: template check",type(exc).__name__)
+                  if "rotationdiff" in l.lower() and ("default" in l.lower() or "rotat" in l and '"' in l) or "TryPaste(startPos, filename, player" in l:
+                      print("Set API:",i+1,l.strip()[:180])
               try:
                   sftp.stat(oxide + "/config/RECinematicStudio.json")
                   import json
