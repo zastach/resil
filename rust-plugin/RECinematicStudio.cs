@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.2.0")]
+    [Info("RECinematicStudio", "Rust Empires", "0.2.1")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -221,15 +221,20 @@ namespace Oxide.Plugins
             }
             pasting = true;
             try {
-                foreach (var e in tracked.ToArray())
-                    if (e != null && !e.IsDestroyed && !(e is BasePlayer)) e.Kill();
-                tracked.Clear();
+                // CopyPaste 4.3.2 checks options and collisions synchronously, then
+                // queues spawning for NextTick. Never tear down a rejected stage.
+                var prior = tracked.Where(e => e != null && !e.IsDestroyed && !(e is BasePlayer)).ToArray();
+                // Existing stage blocks would collide with their own replacements.
+                var radius = prior.Length == 0 ? "1" : "0";
                 var result = CopyPaste.Call("TryPasteFromVector3", stagePoint, 0f, stageFile,
-                    new string[] {"autoheight","false","blockcollision","true","inventories","false"});
+                    new string[] {"autoheight","false","blockcollision",radius,"inventories","false"});
                 if (!(result is bool) || !(bool)result) {
                     pasting = false; Report("Stage paste rejected: " + (result ?? "no response")); return;
                 }
-                Report("Stage paste requested: " + stageFile);
+                foreach (var e in prior)
+                    if (e != null && !e.IsDestroyed) e.Kill();
+                tracked.RemoveAll(e => e == null || e.IsDestroyed || prior.Contains(e));
+                if (pasting) Report("Stage paste requested: " + stageFile);
             } catch (Exception e) { pasting = false; Report("Stage reset failed: " + e.Message); }
         }
         private void OnPasteFinished(List<BaseEntity> entities, string filename, Oxide.Core.Libraries.Covalence.IPlayer player, Vector3 startPos)
@@ -243,7 +248,7 @@ namespace Oxide.Plugins
         {
             var cmd = a[0];
             if (cmd == "status") {
-                SendReply(p,"0.2.0 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
+                SendReply(p,"0.2.1 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
                   " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (pasting ? " (pasting)" : "") +
                   " | markers: " + string.Join(", ",settings.markers.Keys.Take(20).ToArray())); return true;
             }
@@ -292,7 +297,9 @@ namespace Oxide.Plugins
                 }
                 stagePoint = pos;
                 if (!StageClear()) { SendReply(p,"Clear players within 15 m first."); return true; }
-                stageFile = a[2]; stageScene = scene.id; armed = null; PasteStage(); return true;
+                stageFile = a[2]; stageScene = scene.id; armed = null; PasteStage();
+                if (!pasting && tracked.Count == 0) { stageFile = stageScene = null; SendReply(p,"No stage placed. Retry /scene stage after correcting the issue."); }
+                return true;
             }
             var error = Validate(scene,cmd=="arm");
             if (error != null) { SendReply(p,error); return true; }
