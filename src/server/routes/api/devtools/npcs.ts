@@ -300,6 +300,25 @@ function setup() {
     };
     await db.execute(sql`INSERT INTO resil_cinematics (id,definition)
       VALUES (${grand.id},${JSON.stringify(grand)}::jsonb) ON CONFLICT (id) DO NOTHING`);
+    // Apply once to the existing show. Later edits (including removing RF) must win.
+    const masterPulse = {at:0, type:'rf', label:'Master start', frequency:14387, seconds:1};
+    await db.execute(sql`CREATE TABLE IF NOT EXISTS resil_cinematic_migrations (
+      name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+    await db.execute(sql`WITH first_run AS (
+        INSERT INTO resil_cinematic_migrations(name) VALUES ('1812-grand-start-14387-v1')
+        ON CONFLICT DO NOTHING RETURNING name
+      )
+      UPDATE resil_cinematics AS c SET
+        definition=jsonb_set(c.definition, '{cues}', ${JSON.stringify([masterPulse])}::jsonb || (c.definition->'cues')),
+        revision=c.revision+1
+      WHERE c.id=${grand.id} AND EXISTS (SELECT 1 FROM first_run)
+        AND jsonb_array_length(c.definition->'cues') < 200
+        AND (c.definition->>'duration')::numeric > 1
+        AND NOT EXISTS (
+          SELECT 1 FROM jsonb_array_elements(c.definition->'cues') AS item
+          WHERE item->>'type'='rf' AND item->>'frequency'='14387'
+            AND (item->>'at')::numeric <= 1
+        )`);
     const showcase = {
       "id": "fx-showcase",
       "duration": 28,
