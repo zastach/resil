@@ -1,3 +1,5 @@
+import { rotateImage } from '@/lib/client/upload/rotate';
+import { IconRotateClockwise, IconRotate } from '@tabler/icons-react';
 import { Sharing, useAlbums } from '@/components/AlbumSharing';
 import useLogin from '@/lib/client/hooks/useLogin';
 import { suggestImageName, type ImageOrganization } from '@/lib/image-organization';
@@ -60,6 +62,7 @@ import {
 } from '@/lib/client/upload/rust-sign';
 import DropzoneFile from './DropzoneFile';
 import SignReadability from './SignReadability';
+type Turns = ReadonlyMap<File, { turns: number; image: File }>;
 type UploadVersion = 'both' | 'original' | 'sign';
 type SignCopy = Awaited<ReturnType<typeof makeSignCopy>>;
 
@@ -69,6 +72,7 @@ const uploadOptions = [...signOptions, { value: customSize, label: customSize }]
 const maxCustomDimension = 2048;
 
 type SignPreview = {
+  rotations: Turns;
   files: File[];
   preset: SignPreset;
   limit: number;
@@ -267,19 +271,47 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState('');
   const limit = config ? bytes(config.files.maxFileSize) : 0;
+  const [rotations, setRotations] = useState<Turns>(new Map());
+  async function turn(file: File, delta: number) {
+    if (busy) return;
+    const turns = ((rotations.get(file)?.turns ?? 0) + delta + 4) % 4;
+    setPreparing(true);
+    try {
+      const image = await rotateImage(file, turns);
+      const next = new Map(rotations);
+      if (turns) next.set(file, { turns, image });
+      else next.delete(file);
+      setRotations(next);
+      setPreviewUploadError('');
+    } catch (e) {
+      showNotification({ color: 'red', message: e instanceof Error ? e.message : 'Rotation failed.' });
+    } finally {
+      setPreparing(false);
+    }
+  }
+  if (rotations.size && [...rotations.keys()].some((file) => !files.includes(file))) {
+    setRotations(new Map([...rotations].filter(([file]) => files.includes(file))));
+  }
   const [generated, setGenerated] = useState<SignPreview>();
   const [generationError, setGenerationError] = useState<{
+    rotations: Turns;
     files: File[];
     preset: SignPreset;
     limit: number;
     message: string;
   }>();
   const preview =
-    generated?.files === files && generated.preset === preset && generated.limit === limit
+    generated?.rotations === rotations &&
+    generated.files === files &&
+    generated.preset === preset &&
+    generated.limit === limit
       ? generated
       : undefined;
   const previewError =
-    generationError?.files === files && generationError.preset === preset && generationError.limit === limit
+    generationError?.rotations === rotations &&
+    generationError.files === files &&
+    generationError.preset === preset &&
+    generationError.limit === limit
       ? generationError.message
       : undefined;
   const generating = !!preset && limit > 0 && files.length > 0 && !preview && !previewError;
@@ -369,12 +401,13 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
       const organization = new Map<File, ImageOrganization>();
       const batch: File[] = [];
       for (const file of files) {
-        const saved = await fitImageToUploadLimit(file, limit);
+        const input = rotations.get(file)?.image ?? file;
+        const saved = await fitImageToUploadLimit(input, limit);
         if (saved !== file) replacements.set(file, saved);
         if (saved.type.startsWith('image/')) organization.set(saved, organizationFor(file, null));
         batch.push(saved);
       }
-      if (replacements.size) {
+      if (batch.some((saved, i) => saved !== (rotations.get(files[i])?.image ?? files[i]))) {
         showNotification({ message: 'Large images were compressed to fit the upload limit.' });
       }
       if (!(await confirmSharing())) return;
@@ -423,12 +456,16 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
         const pairs: SignPreview['pairs'] = [];
         for (const original of files) {
           if (!active) return;
-          pairs.push({ original, copy: await makeSignCopy(original, selectedPreset, limit) });
+          pairs.push({
+            original,
+            copy: await makeSignCopy(rotations.get(original)?.image ?? original, selectedPreset, limit),
+          });
         }
-        if (active) setGenerated({ files, preset: selectedPreset, limit, pairs });
+        if (active) setGenerated({ rotations, files, preset: selectedPreset, limit, pairs });
       } catch (error) {
         if (active) {
           setGenerationError({
+            rotations,
             files,
             preset: selectedPreset,
             limit,
@@ -441,7 +478,7 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
     return () => {
       active = false;
     };
-  }, [preset, files, limit]);
+  }, [preset, files, limit, rotations]);
 
   useEffect(() => {
     if (!preview || debouncedAdjustments === defaultSignAdjustments) return;
@@ -452,7 +489,14 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
         const copies: SignCopy[] = [];
         for (const { original } of preview.pairs) {
           if (!active) return;
-          copies.push(await makeSignCopy(original, preview.preset, preview.limit, debouncedAdjustments));
+          copies.push(
+            await makeSignCopy(
+              preview.rotations.get(original)?.image ?? original,
+              preview.preset,
+              preview.limit,
+              debouncedAdjustments,
+            ),
+          );
         }
         if (active) setAdjusted({ preview, adjustments: debouncedAdjustments, copies });
       } catch (error) {
@@ -732,15 +776,78 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
         <Grid grow my='sm'>
           {visibleFiles.map((file, i) => (
             <Grid.Col span={{ base: 12, xs: 6, md: 4 }} key={i}>
-              <DropzoneFile
-                loading={busy}
-                file={file}
-                onDelete={() => setFiles((prev) => prev.filter((_, j) => i !== j))}
-              />
+              {['image/png', 'image/jpeg', 'image/webp', 'image/avif', 'image/bmp'].includes(file.type) ? (
+                <Paper withBorder p='xs'>
+                  <Stack gap='xs'>
+                    <Group wrap='nowrap' justify='space-between'>
+                      <Text size='xs' truncate title={file.name}>
+                        {file.name}
+                      </Text>
+                      <Button
+                        size='compact-xs'
+                        variant='subtle'
+                        color='red'
+                        aria-label={'Remove ' + file.name}
+                        disabled={busy}
+                        onClick={() => setFiles((prev) => prev.filter((_, j) => j !== i))}
+                      >
+                        <IconX size={16} />
+                      </Button>
+                    </Group>
+                    <PreviewBitmap file={rotations.get(file)?.image ?? file} height={132} />
+                    <Group grow gap={4}>
+                      <Button
+                        disabled={busy}
+                        variant='light'
+                        size='xs'
+                        px={4}
+                        aria-label={'Rotate ' + file.name + ' left 90°'}
+                        onClick={() => turn(file, -1)}
+                        leftSection={<IconRotate size={15} />}
+                      >
+                        90°
+                      </Button>
+                      <Button
+                        disabled={busy || !rotations.has(file)}
+                        variant='subtle'
+                        size='xs'
+                        px={2}
+                        onClick={() => turn(file, 0 - (rotations.get(file)?.turns ?? 0))}
+                      >
+                        Reset
+                      </Button>
+                      <Button
+                        disabled={busy}
+                        variant='light'
+                        size='xs'
+                        px={4}
+                        aria-label={'Rotate ' + file.name + ' right 90°'}
+                        onClick={() => turn(file, 1)}
+                        rightSection={<IconRotateClockwise size={15} />}
+                      >
+                        90°
+                      </Button>
+                    </Group>
+                  </Stack>
+                </Paper>
+              ) : (
+                <DropzoneFile
+                  loading={busy}
+                  file={file}
+                  onDelete={() => setFiles((prev) => prev.filter((_, j) => i !== j))}
+                />
+              )}
             </Grid.Col>
           ))}
         </Grid>
 
+        {rotations.size > 0 && (
+          <Text size='sm' c='dimmed'>
+            {signMode
+              ? 'Rotation applies to the sign copy. The original keeps its orientation.'
+              : 'Rotated images are saved as still PNGs and compressed if needed.'}
+          </Text>
+        )}
         {hiddenFiles > 0 && (
           <Group justify='center' gap='xs' my='xs'>
             <Text size='sm' c='dimmed'>
@@ -935,7 +1042,7 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
                     />
                     {!adjusting && !currentAdjustment?.error && (
                       <SignReadability
-                        original={original}
+                        original={rotations.get(original)?.image ?? original}
                         copy={(currentAdjustment?.copies?.[index] ?? copy).file}
                       />
                     )}
