@@ -26,6 +26,9 @@ function DashboardUploadCapture({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const isUploadPage = location.pathname.startsWith('/dashboard/upload/');
+  const folderId = location.pathname.startsWith('/dashboard/folders/')
+    ? location.pathname.split('/').filter(Boolean).at(-1)
+    : null;
   const { setFiles, upload } = useFileUpload();
   const [dropBehavior, pasteBehavior] = useSettingsStore(
     useShallow((state) => [state.settings.fileDropBehavior, state.settings.filePasteBehavior]),
@@ -45,16 +48,21 @@ function DashboardUploadCapture({ children }: { children: React.ReactNode }) {
           color: 'blue',
           icon: <IconUpload size='1rem' />,
         });
-        navigate('/dashboard/upload/file');
+        navigate('/dashboard/upload/file' + (folderId ? '?folder=' + encodeURIComponent(folderId) : ''));
       }
     },
-    [isUploadPage, setFiles, upload, navigate, t],
+    [isUploadPage, setFiles, upload, navigate, t, folderId],
   );
 
   useEffect(() => {
     if (isUploadPage || pasteBehavior === 'disabled') return;
 
     const handlePaste = (event: ClipboardEvent) => {
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.closest('input,textarea'))
+      )
+        return;
       const content = getPastedContent(event);
       if (!content) return;
 

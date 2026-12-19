@@ -1,3 +1,4 @@
+import { Button } from '@mantine/core';
 import GridTableSwitcher from '@/components/GridTableSwitcher';
 import { useViewStore } from '@/lib/client/store/view';
 import { ActionIcon, Group, Menu, Title, Tooltip } from '@mantine/core';
@@ -49,6 +50,9 @@ export default function DashboardFiles() {
 
       <Group>
         <Title>{t('page.title')}</Title>
+        <Button variant='light' component={Link} to='/dashboard/organize'>
+          Organize images
+        </Button>
 
         <Tooltip label={t('page.uploadTooltip')}>
           <Link to='/dashboard/upload/file'>

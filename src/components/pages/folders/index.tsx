@@ -1,3 +1,4 @@
+import { Sharing } from '@/components/AlbumSharing';
 import FolderImageEntries from './FolderImageEntries';
 import GridTableSwitcher from '@/components/GridTableSwitcher';
 import { Response } from '@/lib/api/response';
@@ -169,8 +170,8 @@ export default function DashboardFolders() {
               {...form.getInputProps('name')}
             />
             <Switch
-              label={t('create.public.label')}
-              description={t('create.public.description')}
+              label='Share by link (Unlisted)'
+              description='Anyone with the link can browse. Open the folder to publish in Explore.'
               {...form.getInputProps('isPublic', { type: 'checkbox' })}
             />
 
@@ -193,6 +194,14 @@ export default function DashboardFolders() {
           {currentFolderId ? t('page.createSubfolder') : t('page.createFolder')}
         </Button>
 
+        <Button
+          variant='light'
+          onClick={() =>
+            navigate('/dashboard/organize' + (currentFolderId ? '?folder=' + currentFolderId : ''))
+          }
+        >
+          Organize images
+        </Button>
         <GridTableSwitcher type='folders' />
       </Group>
 
@@ -220,6 +229,7 @@ export default function DashboardFolders() {
       {currentFolderId && currentFolder && (
         <Box>
           <Divider mx='-xs' my='xs' />
+          <Sharing key={currentFolderId} id={currentFolderId} />
           {currentFolder?.allowUploads && (
             <Alert
               icon={<IconShare size='1rem' />}

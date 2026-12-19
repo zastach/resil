@@ -34,7 +34,7 @@ export async function editFolderVisibility(folder: Folder, isPublic: boolean) {
     notifications.show({
       title: i18n.t('folders:notifications.visibilityEdited'),
       message: isPublic
-        ? i18n.t('folders:notifications.nowPublic', { name: data?.name })
+        ? data?.name + ' is now unlisted. Anyone with the link can browse.'
         : i18n.t('folders:notifications.nowPrivate', { name: data?.name }),
       color: 'green',
       icon: <IconCheck size='1rem' />,
@@ -75,6 +75,7 @@ export async function editFolderUploads(folder: Folder, allowUploads: boolean) {
 }
 
 export async function mutateFolder(folderId?: string) {
+  await mutate('/api/user/gallery?view=albums');
   if (folderId) return mutate(`/api/user/folders/${folderId}`);
 
   return mutate((key) => typeof key === 'string' && key.startsWith('/api/user/folders'));

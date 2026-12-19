@@ -12,7 +12,7 @@ const stages = [
         icon: IconPhoto,
         summary: 'Get your images ready for Rust signs.',
         detail:
-          'Choose a Rust sign or custom size, preview your artwork, and copy the finished /sil command. Use Upload Images for regular uploads.',
+          'Choose Image or Rust sign in Upload. Organize images in folders, publish selected folders to Explore and save community favorites. Existing shared folders stay unlisted.',
         link: { to: '/auth/image-guide', label: 'View sign dimensions' },
       },
       {

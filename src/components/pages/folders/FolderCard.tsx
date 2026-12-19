@@ -1,3 +1,4 @@
+import { AlbumLabel, useAlbums } from '@/components/AlbumSharing';
 import RelativeDate from '@/components/RelativeDate';
 import { Folder } from '@/lib/db/models/folder';
 import { ActionIcon, Anchor, Card, Group, Menu, Stack, Text } from '@mantine/core';
@@ -40,6 +41,8 @@ export default function FolderCard({
   const [moveOpen, setMoveOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  const { data } = useAlbums();
+  const cover = data?.find((a) => a.id === folder.id)?.cover;
   const childrenCount = folder._count?.children ?? 0;
   const filesCount = folder._count?.files ?? folder.files?.length ?? 0;
 
@@ -103,7 +106,7 @@ export default function FolderCard({
                   leftSection={folder.public ? <IconLock size='1rem' /> : <IconLockOpen size='1rem' />}
                   onClick={withoutPropagation(() => editFolderVisibility(folder, !folder.public))}
                 >
-                  {folder.public ? t('menu.makePrivate') : t('menu.makePublic')}
+                  {folder.public ? t('menu.makePrivate') : 'Share by link'}
                 </Menu.Item>
                 <Menu.Item
                   leftSection={folder.public ? <IconShareOff size='1rem' /> : <IconShare size='1rem' />}
@@ -138,6 +141,14 @@ export default function FolderCard({
 
         <Card.Section inheritPadding py='xs' onClick={() => onNavigate?.(folder.id)}>
           <Stack gap={1}>
+            {cover && (
+              <img
+                src={'/raw/' + encodeURIComponent(cover)}
+                loading='lazy'
+                alt=''
+                style={{ width: '100%', height: 120, objectFit: 'contain' }}
+              />
+            )}
             <Text size='xs' c='dimmed'>
               <b>{t('card.created')}</b> <RelativeDate date={folder.createdAt} />
             </Text>
@@ -145,7 +156,7 @@ export default function FolderCard({
               <b>{t('card.updated')}</b> <RelativeDate date={folder.updatedAt} />
             </Text>
             <Text size='xs' c='dimmed'>
-              <b>{t('card.public')}</b> {folder.public ? t('common:actions.yes') : t('common:actions.no')}
+              <AlbumLabel id={folder.id} />
             </Text>
             <Text size='xs' c='dimmed'>
               <b>{t('card.files')}</b> {filesCount}

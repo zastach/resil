@@ -1,3 +1,4 @@
+import { AlbumLabel } from '@/components/AlbumSharing';
 import RelativeDate from '@/components/RelativeDate';
 import { Response } from '@/lib/api/response';
 import { Folder } from '@/lib/db/models/folder';
@@ -86,7 +87,7 @@ function FolderDotsMenu({
           leftSection={folder.public ? <IconLock size='1rem' /> : <IconLockOpen size='1rem' />}
           onClick={withoutPropagation(() => editFolderVisibility(folder, !folder.public))}
         >
-          {folder.public ? t('menu.makePrivate') : t('menu.makePublic')}
+          {folder.public ? t('menu.makePrivate') : 'Share by link'}
         </Menu.Item>
         <Menu.Item
           leftSection={folder.public ? <IconShareOff size='1rem' /> : <IconShare size='1rem' />}
@@ -196,9 +197,9 @@ export default function FolderTableView({
             },
             {
               accessor: 'public',
-              title: t('table.columns.public'),
+              title: 'Visibility',
               sortable: true,
-              render: (folder) => <Checkbox checked={folder.public} readOnly />,
+              render: (folder) => <AlbumLabel id={folder.id} />,
             },
             {
               accessor: 'allowUploads',

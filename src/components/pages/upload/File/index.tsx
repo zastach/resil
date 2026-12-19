@@ -1,3 +1,5 @@
+import { Sharing, useAlbums } from '@/components/AlbumSharing';
+import useLogin from '@/lib/client/hooks/useLogin';
 import { suggestImageName, type ImageOrganization } from '@/lib/image-organization';
 import { formatRootUrl } from '@/lib/url';
 import { useFolders } from '@/lib/client/hooks/useFolders';
@@ -198,7 +200,15 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
   const [editSource, setEditSource] = useState<File>();
   const [displayNames, setDisplayNames] = useState<ReadonlyMap<File, string>>(new Map());
   const groupIds = useRef(new WeakMap<File, string>());
-  const [destination, setDestination] = useState(edit?.folderId ?? 'root');
+  const { user } = useLogin();
+  const pref = 'resil.upload.' + user?.id;
+  const { data: albums, mutate: reloadAlbums } = useAlbums(!folder);
+  const requested = new URLSearchParams(location.search).get('folder');
+  const [choice, setDestination] = useState<string | null>(edit ? (edit.folderId ?? 'root') : requested);
+  const remembered = localStorage.getItem(pref + '.folder');
+  const destination =
+    choice ?? albums?.find((a) => a.id === remembered && a.visibility === 'Personal')?.id ?? 'root';
+  const chosen = albums?.find((a) => a.id === destination);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [savingFolder, setSavingFolder] = useState(false);
   const [folderName, setFolderName] = useState('');
@@ -209,7 +219,9 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
   }));
   const destinationId = folder ?? (destination === 'root' ? undefined : destination);
   const signMode = Boolean(edit) || new URLSearchParams(location.search).get('purpose') === 'sign';
-  const [sign, setSign] = useState<string | null>(null);
+  const [sign, setSign] = useState<string | null>(() =>
+    folder ? null : (getSignPreset(localStorage.getItem(pref + '.sign'))?.[0] ?? null),
+  );
   const [width, setWidth] = useState<number | string>('');
   const [height, setHeight] = useState<number | string>('');
   const preset = useMemo<SignPreset | undefined>(() => {
@@ -228,6 +240,30 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
       return [customSize, width, height];
     }
   }, [signMode, sign, width, height]);
+  function rememberDestination() {
+    if (folder || !user) return;
+    localStorage.setItem(pref + '.folder', chosen?.visibility === 'Personal' ? destination : 'root');
+    if (signMode && sign && sign !== customSize) localStorage.setItem(pref + '.sign', sign);
+  }
+  async function confirmSharing() {
+    if (folder || destination === 'root') return true;
+    const current = (await reloadAlbums())?.find((a) => a.id === destination);
+    if (!current) {
+      setError('Select an available folder first.');
+      return false;
+    }
+    return (
+      current.visibility === 'Personal' ||
+      confirm(
+        'Upload to ' +
+          current.name +
+          ' (' +
+          current.visibility +
+          ')? Anyone with the folder link can view these files.' +
+          (current.visibility === 'Public' ? ' Eligible images and tags will appear in Explore.' : ''),
+      )
+    );
+  }
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState('');
   const limit = config ? bytes(config.files.maxFileSize) : 0;
@@ -341,6 +377,8 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
       if (replacements.size) {
         showNotification({ message: 'Large images were compressed to fit the upload limit.' });
       }
+      if (!(await confirmSharing())) return;
+      rememberDestination();
       await upload(
         batch,
         replacements,
@@ -447,6 +485,7 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
         (current) => [...(current ?? []).filter((folder) => folder.id !== data.id), data],
         { revalidate: false },
       );
+      await reloadAlbums();
       setDestination(data.id);
       setCreatingFolder(false);
       setFolderName('');
@@ -499,6 +538,8 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
         }
       }
 
+      if (!(await confirmSharing())) return;
+      rememberDestination();
       await upload(batch, replacements, destinationId, labels, organization, signDimensions);
     } catch (error) {
       setPreviewUploadError(error instanceof Error ? error.message : 'Could not prepare the upload.');
@@ -511,7 +552,7 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
     <>
       <Container size={820} px={{ base: 0, sm: 'sm' }} py='sm'>
         <Group gap='sm'>
-          <Title order={1}>{signMode ? 'Upload for a Rust Sign' : (title ?? t('file.title'))}</Title>
+          <Title order={1}>{title ?? 'Upload'}</Title>
 
           {!folder && (
             <Button
@@ -526,19 +567,26 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
           )}
         </Group>
 
-        {!edit && (
-          <Group gap='sm' my='sm'>
-            <Button
-              component={Link}
-              to={signMode ? location.pathname : { search: '?purpose=sign' }}
-              variant='subtle'
-              size='compact-sm'
-            >
-              {signMode ? 'Just upload files' : 'Prepare an image for a Rust sign'}
-            </Button>
+        {!edit && !folder && (
+          <Group grow my='sm' gap='xs'>
+            {['Image', 'Rust sign'].map((label, index) => {
+              const params = new URLSearchParams(location.search);
+              if (index) params.set('purpose', 'sign');
+              else params.delete('purpose');
+              return (
+                <Button
+                  key={label}
+                  component={Link}
+                  to={{ pathname: location.pathname, search: params.toString() }}
+                  variant={signMode === Boolean(index) ? 'filled' : 'light'}
+                  aria-pressed={signMode === Boolean(index)}
+                >
+                  {label}
+                </Button>
+              );
+            })}
           </Group>
         )}
-
         {signMode && (
           <Paper withBorder p='md' my='md'>
             <Stack gap='sm'>
@@ -923,6 +971,13 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
                   </Button>
                 )}
               </Group>
+              {destinationId ? (
+                <Sharing compact key={destinationId} id={destinationId} />
+              ) : (
+                <Text size='sm' c='dimmed'>
+                  Personal · Direct image links work. Choose a folder to share by link or publish to Explore.
+                </Text>
+              )}
               {foldersError && (
                 <Text size='sm' c='red'>
                   Could not load your folders.
@@ -961,7 +1016,7 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
           </Paper>
         )}
 
-        {destinationId && files.some((file) => file !== editSource && file.type.startsWith('image/')) && (
+        {!folder && files.some((file) => file !== editSource && file.type.startsWith('image/')) && (
           <Paper withBorder p='sm' my='sm'>
             <Stack gap='xs'>
               <Text fw={600}>

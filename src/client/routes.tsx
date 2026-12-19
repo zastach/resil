@@ -89,6 +89,10 @@ export const router = createBrowserRouter([
                   { path: 'item-studio', lazy: () => import('./pages/dashboard/item-studio') },
                   { path: 'metrics', lazy: () => import('./pages/dashboard/metrics') },
                   { path: 'settings', lazy: () => import('./pages/dashboard/settings') },
+                  ...['explore', 'favorites', 'organize'].map((path) => ({
+                    path,
+                    lazy: () => import('./pages/dashboard/gallery'),
+                  })),
                   { path: 'files', lazy: () => import('./pages/dashboard/files') },
                   { path: 'folders/*', lazy: () => import('./pages/dashboard/folders') },
                   { path: 'urls', lazy: () => import('./pages/dashboard/urls') },

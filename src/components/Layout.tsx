@@ -42,6 +42,7 @@ import {
   IconMap,
   IconLogout,
   IconPhoto,
+  IconStar,
   IconSettingsFilled,
   IconShieldLockFilled,
   IconStopwatch,
@@ -73,16 +74,34 @@ type NavLinks = {
 // built at render time so labels follow the active language
 const buildNavLinks = (t: TFunction<['layout', 'common', 'serverSettings']>): NavLinks[] => [
   {
-    label: 'Upload Images',
+    label: 'Upload',
     icon: <IconUpload size='1rem' />,
     active: (path) => path === '/dashboard/upload/file',
     href: '/dashboard/upload/file',
   },
   {
-    label: 'Upload for a Rust Sign',
+    label: 'My Images',
+    icon: <IconFiles size='1rem' />,
+    active: (path: string) => path === '/dashboard/files' || path === '/dashboard/organize',
+    href: '/dashboard/files',
+  },
+  {
+    label: 'My Folders',
+    icon: <IconFolder size='1rem' />,
+    active: (path: string) => path.startsWith('/dashboard/folders'),
+    href: '/dashboard/folders',
+  },
+  {
+    label: 'Explore',
     icon: <IconPhoto size='1rem' />,
-    active: (path) => path === '/dashboard/upload/file?purpose=sign',
-    href: '/dashboard/upload/file?purpose=sign',
+    active: (path) => path === '/dashboard/explore',
+    href: '/dashboard/explore',
+  },
+  {
+    label: 'Favorites',
+    icon: <IconStar size='1rem' />,
+    active: (path) => path === '/dashboard/favorites',
+    href: '/dashboard/favorites',
   },
   {
     label: 'Dashboard',
@@ -139,18 +158,6 @@ const buildNavLinks = (t: TFunction<['layout', 'common', 'serverSettings']>): Na
         if: (user) => isAdministrator(user?.role),
       },
     ],
-  },
-  {
-    label: 'My Images',
-    icon: <IconFiles size='1rem' />,
-    active: (path: string) => path === '/dashboard/files',
-    href: '/dashboard/files',
-  },
-  {
-    label: 'My Folders',
-    icon: <IconFolder size='1rem' />,
-    active: (path: string) => path === '/dashboard/folders',
-    href: '/dashboard/folders',
   },
   {
     label: 'Account Settings',
@@ -323,10 +330,7 @@ export default function Layout() {
     };
   }, [raidNoticeUser]);
 
-  const uploadSign =
-    location.pathname === '/dashboard/upload/file' &&
-    new URLSearchParams(location.search).get('purpose') === 'sign';
-  const navPath = uploadSign ? '/dashboard/upload/file?purpose=sign' : location.pathname;
+  const navPath = location.pathname;
   const [prev, setPrev] = useState(navPath);
   if (prev !== navPath) {
     setPrev(navPath);
