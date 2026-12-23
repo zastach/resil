@@ -149,6 +149,9 @@ export function showUploadModal(
     ['image/png', 'image/jpeg'].includes(file.type);
   const readyForRust = files.some((file, index) => signDimensions?.[index] && signCommandAvailable(file));
 
+  const commands = files.flatMap((file, i) =>
+    signDimensions?.[i] && signCommandAvailable(file) ? [rustImageCommand(file.name)] : [],
+  );
   const pendingCount = files.filter((file) => file.pending).length;
 
   const modalId = modals.open({
@@ -240,6 +243,16 @@ export function showUploadModal(
         )}
         {showCopyAll && files.length > 1 && (
           <Group justify='right'>
+            {commands.length > 1 && (
+              <Button
+                onClick={() => {
+                  clipboard.copy(commands.join('\n'));
+                  notifications.show({ message: 'Copied /sil commands.' });
+                }}
+              >
+                Copy all /sil commands
+              </Button>
+            )}
             <Tooltip label={i18n.t('upload:modal.copyAllTooltip')}>
               <Button
                 onClick={() => {
@@ -251,7 +264,7 @@ export function showUploadModal(
                     icon: <IconClipboardCopy size='1rem' />,
                   });
                 }}
-                variant='filled'
+                variant={commands.length ? 'subtle' : 'filled'}
                 color='blue'
                 size='compact-md'
                 mt='sm'
@@ -266,7 +279,7 @@ export function showUploadModal(
         <Group mt='md' gap='sm' grow>
           <Button
             component={Link}
-            to={readyForRust ? '/dashboard/upload/file?purpose=sign' : '/dashboard/upload/file'}
+            to={readyForRust ? '/dashboard/upload/file?purpose=sign' : '/dashboard/upload/file?purpose=image'}
             variant='light'
             onClick={() => modals.close(modalId)}
           >

@@ -6,7 +6,7 @@ import { useSearchParams } from 'react-router-dom';
 export function Component() {
   const { t } = useTranslation('layout');
   const [searchParams] = useSearchParams();
-  useTitle(searchParams.get('purpose') === 'sign' ? 'Upload for a Rust Sign' : t('titles.uploadFile'));
+  useTitle(searchParams.get('purpose') !== 'image' ? 'Upload for a Rust Sign' : t('titles.uploadFile'));
 
   return <UploadFile />;
 }

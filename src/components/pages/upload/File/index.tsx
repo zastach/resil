@@ -222,7 +222,8 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
     label: path,
   }));
   const destinationId = folder ?? (destination === 'root' ? undefined : destination);
-  const signMode = Boolean(edit) || new URLSearchParams(location.search).get('purpose') === 'sign';
+  const signMode =
+    Boolean(edit) || (!folder && new URLSearchParams(location.search).get('purpose') !== 'image');
   const [sign, setSign] = useState<string | null>(() =>
     folder ? null : (getSignPreset(localStorage.getItem(pref + '.sign'))?.[0] ?? null),
   );
@@ -613,17 +614,16 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
 
         {!edit && !folder && (
           <Group grow my='sm' gap='xs'>
-            {['Image', 'Rust sign'].map((label, index) => {
+            {['Rust sign', 'Image'].map((label, index) => {
               const params = new URLSearchParams(location.search);
-              if (index) params.set('purpose', 'sign');
-              else params.delete('purpose');
+              params.set('purpose', index === 0 ? 'sign' : 'image');
               return (
                 <Button
                   key={label}
                   component={Link}
                   to={{ pathname: location.pathname, search: params.toString() }}
-                  variant={signMode === Boolean(index) ? 'filled' : 'light'}
-                  aria-pressed={signMode === Boolean(index)}
+                  variant={signMode === (index === 0) ? 'filled' : 'light'}
+                  aria-pressed={signMode === (index === 0)}
                 >
                   {label}
                 </Button>
@@ -1158,7 +1158,7 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
             onChange={(value) => setUploadVersion(value as UploadVersion)}
           >
             <Group gap='sm' mt='xs'>
-              <Radio value='sign' label='Sign copy' disabled={busy} />
+              <Radio value='sign' label='/sil sign copy' disabled={busy} />
               <Radio value='both' label='Sign copy and original' disabled={busy} />
               <Radio value='original' label='Original only' disabled={busy} />
             </Group>
@@ -1199,7 +1199,7 @@ export default function UploadFile({ title, folder }: { title?: string; folder?:
           >
             {signMode
               ? needsSignCopy
-                ? 'Save sign image'
+                ? 'Save /sil sign image'
                 : 'Upload original'
               : t('actions.upload', { count: files.length, size: bytes(aggSize) })}
           </Button>
