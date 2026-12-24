@@ -18,7 +18,7 @@ export async function encodeVoicePackets(input: Buffer, music = false): Promise<
         '-i',
         'pipe:0',
         '-t',
-        music ? '60.02' : '30.02',
+        music ? '120.02' : '30.02',
         '-ac',
         '1',
         '-ar',
@@ -115,12 +115,12 @@ export async function encodeVoicePackets(input: Buffer, music = false): Promise<
   const preSkip = packets[0].readUInt16LE(10);
   if (
     endGranule <= BigInt(preSkip) ||
-    endGranule - BigInt(preSkip) > (music ? 2880000n : 1440000n) ||
+    endGranule - BigInt(preSkip) > (music ? 5760000n : 1440000n) ||
     frames.length === 0 ||
-    frames.length > (music ? 3001 : 1501) ||
+    frames.length > (music ? 6001 : 1501) ||
     frames.some((p) => p.length === 0 || p.length > 4096)
   )
-    throw Error(music ? 'Music must be 60 seconds or shorter' : 'Voice must be 30 seconds or shorter');
+    throw Error(music ? 'Music must be 120 seconds or shorter' : 'Voice must be 30 seconds or shorter');
   const result: string[] = [];
   for (let offset = 0; offset < frames.length; offset += 5) {
     const group = frames.slice(offset, offset + 5);

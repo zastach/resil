@@ -102,21 +102,22 @@ const tracks=new Map(),revisions=new Map(),api='/api/devtools/npcs/cinematics';
 let uploading=false;
 function refreshTrack(){
  const id=scene().id;
- $('track').textContent=tracks.has(id)?'In-game audio: '+tracks.get(id):'No in-game soundtrack · 60 seconds / 16 MiB max';
+ $('track').textContent=tracks.has(id)?'In-game audio: '+tracks.get(id):'No in-game soundtrack · 120 seconds / 24 MiB max';
  $('detach').disabled=uploading||!tracks.has(id);
  $('attach').disabled=uploading||!revisions.has(id);
 }
 async function soundtrack(remove){
  const id=scene().id,revision=revisions.get(id),f=$('audioFile').files[0];
  if(!revision||uploading)return;
- if(!remove&&(!f||f.size>16777216))return statusLine('Select a WAV or MP3 up to 16 MiB first.');
- if(!confirm(remove?'Remove the soundtrack from '+id+'?':'Attach '+f.name+' to the published scene '+id+'?'))return;
+ if(!remove&&(!f||f.size>25165824))return statusLine('Select a WAV or MP3 up to 24 MiB first.');
+ if(!confirm(remove?'Remove the soundtrack from '+id+'?':'Attach '+f.name+' to the published scene '+id+'?'+(id==='1812-grand'&&f.size===19312916?' Matching trimmed recording will shift the published 44.266 s timeline by +19.133 s and replace local timeline edits.':'')))return;
  uploading=true;refreshTrack();statusLine('Updating soundtrack…');
  try{
  const data=remove?null:await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(Error('File read failed'));reader.onload=()=>resolve(reader.result.split(',')[1]);reader.readAsDataURL(f)});
  const r=await fetch(api+'/soundtrack',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,revision,name:remove?'':f.name,data})});
  if(!r.headers.get('content-type')?.includes('json'))throw Error('Soundtrack upload failed (HTTP '+r.status+')');
  const result=await r.json();if(!r.ok)throw Error(result.error||'Upload failed.');
+ if(result.aligned){const i=config.scenes.findIndex(s=>s.id===id);if(i>=0){config.scenes[i]=result.aligned;if(si===i){selected=-1;render()}}}
  revisions.set(id,result.revision);if(remove)tracks.delete(id);else tracks.set(id,f.name);
  statusLine('Updated r'+result.revision+' · /scene sync '+id+' then /scene apply '+id);
  }catch(e){statusLine(e.message)}finally{uploading=false;refreshTrack()}

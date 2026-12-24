@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { isAdministrator } from '@/lib/role';
 import {
   exactReply,
@@ -571,30 +572,41 @@ export default typedPlugin(async (server) => {
     if (!row) return res.code(404).send({error:'Scene not published'});
     return res.header('Cache-Control','no-store').send({scene:row.definition, revision:Number(row.revision), soundtrack:row.soundtrack});
   });
-  server.post(PATH + '/cinematics/soundtrack', {preHandler:[guard], bodyLimit: 23000000}, async (req,res) => {
-    const parsed = z.object({id,revision:z.number().int().positive(),name:z.string().max(200),data:z.string().max(22400000).nullable()}).safeParse(req.body);
+  server.post(PATH + '/cinematics/soundtrack', {preHandler:[guard], bodyLimit: 34000000}, async (req,res) => {
+    const parsed = z.object({id,revision:z.number().int().positive(),name:z.string().max(200),data:z.string().max(33554432).nullable()}).safeParse(req.body);
     if (!parsed.success) return res.code(400).send({error:'Invalid soundtrack request'});
     const {id:sceneId,revision,name,data} = parsed.data;
     await setup();
-    const existing = await db.execute(sql`SELECT revision FROM resil_cinematics WHERE id=${sceneId} AND revision=${revision}`);
+    const existing = await db.execute(sql`SELECT revision,definition FROM resil_cinematics WHERE id=${sceneId} AND revision=${revision}`);
     if (!existing.rows.length) return res.code(409).send({error:'Refresh the scene before updating its soundtrack.'});
     let track: string | null = null;
+    let aligned: string | null = null;
     if (data !== null) {
       const bytes = Buffer.from(data,'base64');
-      if (bytes.length > 16777216 || bytes.length < 44 || bytes.toString('base64') !== data)
-        return res.code(400).send({error:'Use a WAV or MP3 up to 16 MiB.'});
+      if (bytes.length > 25165824 || bytes.length < 44 || bytes.toString('base64') !== data)
+        return res.code(400).send({error:'Use a WAV or MP3 up to 24 MiB.'});
       const wav = bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WAVE';
       const mp3 = bytes.toString('ascii',0,3)==='ID3' || (bytes[0]===255 && (bytes[1]&224)===224);
       if (!wav && !mp3) return res.code(400).send({error:'Choose a WAV or MP3 recording.'});
       try {
         const packets = await encodeVoicePackets(bytes,true);
         track = JSON.stringify({name,packets});
-      } catch {return res.code(422).send({error:'Unable to encode soundtrack. Use a valid recording up to 60 seconds.'});}
+        if (sceneId === '1812-grand' && bytes.length === 19312916 &&
+            createHash('sha256').update(bytes).digest('hex') === '221215e3985f5254ac315d8817ebfa966d20b18e8ab90f432f35e3681d7eec29') {
+          const current = sceneSchema.parse(existing.rows[0].definition);
+          if (current.duration === 44.266) {
+            aligned = JSON.stringify(sceneSchema.parse({...current, duration:100.588,
+              cues:current.cues.map(c => ({...c,at:Number((c.at+19.133).toFixed(6))}))}));
+          } else if (current.duration !== 100.588) {
+            return res.code(409).send({error:'Unexpected timeline duration. Check alignment before attaching.'});
+          }
+        }
+      } catch {return res.code(422).send({error:'Unable to encode soundtrack. Use a valid recording up to 120 seconds.'});}
     }
-    const result = await db.execute(sql`UPDATE resil_cinematics SET soundtrack=${track}::jsonb,revision=revision+1
+    const result = await db.execute(sql`UPDATE resil_cinematics SET soundtrack=${track}::jsonb,definition=COALESCE(${aligned}::jsonb,definition),revision=revision+1
       WHERE id=${sceneId} AND revision=${revision} RETURNING revision`);
     if (!result.rows.length) return res.code(409).send({error:'Scene changed during upload. Refresh first.'});
-    return res.send({revision:Number(result.rows[0].revision)});
+    return res.send({revision:Number(result.rows[0].revision),aligned:aligned ? JSON.parse(aligned) : null});
   });
   server.post(PATH + '/cinematics', { preHandler: [guard] }, async (req,res) => {
     const input = z.object({scene:sceneSchema, revision:z.number().int().nonnegative()}).safeParse(req.body);
