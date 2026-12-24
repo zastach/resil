@@ -129,10 +129,16 @@ $('fireworks').onclick=()=>{
  const old=fireworks(true), next=fireworks();
  const keep=s.cues.filter(c=>!old.some(o=>matches(c,o)));
  const extra=next.filter(n=>!keep.some(c=>matches(c,n)));
- if(!extra.length&&keep.length===s.cues.length)return statusLine('Outro already synced.');
- if(!confirm('Replace '+(s.cues.length-keep.length)+' unchanged preset bursts and add '+extra.length+' outro bursts locally? Other cues stay intact.'))return;
- const cues=keep.concat(extra);
- if(cues.length>200)return statusLine('Not enough timeline space for 36 effects.');
+ const rf=keep.filter(c=>c.type==='rf'&&c.frequency===14387);
+ if(rf.length>1)return statusLine('Multiple RF 14387 cues. Check them manually; first launch target is 88.305 s.');
+ const launch=Number((next[0].at-6.5).toFixed(3));
+ const change=!rf.length||rf[0].at!==launch;
+ if(!change&&!extra.length&&keep.length===s.cues.length)return statusLine('Outro already synced.');
+ if(!confirm('Replace '+(s.cues.length-keep.length)+' unchanged preset bursts and add '+extra.length+' outro bursts locally? '+(change?(rf.length?'Move RF 14387 from '+rf[0].at+' s':'Add RF 14387')+' to '+launch+' s for the first burst.':'RF 14387 already aligned.')+' Other cues stay intact.'))return;
+ const cues=keep.map(c=>c===rf[0]?{...c,at:launch}:c).concat(extra);
+ if(!rf.length)cues.push({type:'rf',at:launch,label:'Custom fireworks',frequency:14387,seconds:1});
+ if(validate([{...s,cues}]).length)return statusLine('Check timeline validation before syncing fireworks.');
+ if(cues.length>200)return statusLine('Not enough timeline space for outro cues.');
  s.cues=cues;selected=-1;render();statusLine('Outro synced locally. Publish to save.');
 };
 function refreshTrack(){
