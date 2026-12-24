@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.3")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.4")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -384,10 +384,10 @@ namespace Oxide.Plugins
                 shell.Spawn();
                 var methods=shell.GetType().GetMethods(System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
                 var ignite=methods.Where(m=>(m.Name=="Ignite" || m.Name=="TryIgnite" || m.Name.EndsWith(".Ignite",StringComparison.Ordinal)) &&
-                    !m.ContainsGenericParameters && m.GetParameters().All(x=>x.IsOptional || x.ParameterType==typeof(BasePlayer)))
+                    !m.ContainsGenericParameters && m.GetParameters().All(x=>x.IsOptional || x.ParameterType==typeof(BasePlayer) || x.ParameterType==typeof(Vector3)))
                     .OrderBy(m=>m.GetParameters().Length).FirstOrDefault();
                 if(ignite==null)throw new Exception("No supported ignite method: "+string.Join(", ",methods.Where(m=>m.Name.ToLowerInvariant().Contains("ignit")).Select(m=>m.ToString()).Take(5).ToArray()));
-                var result=ignite.Invoke(shell,ignite.GetParameters().Select(x=>x.IsOptional?x.DefaultValue:null).ToArray());
+                var result=ignite.Invoke(shell,ignite.GetParameters().Select(x=>x.ParameterType==typeof(Vector3)?(object)shell.transform.position:(x.IsOptional?x.DefaultValue:null)).ToArray());
                 if(object.Equals(result,false))throw new Exception("Ignition rejected.");
                 timer.Once(18f,()=>ClearShell(shell));
                 return color+" via "+ignite.Name;
@@ -397,7 +397,7 @@ namespace Oxide.Plugins
         {
             var cmd = a[0];
             if (cmd == "status") {
-                SendReply(p,"0.3.3 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
+                SendReply(p,"0.3.4 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
                   " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (stageFile == null ? "" : " offset " + (stagePoint.y-stageOrigin.y).ToString("F2") + " m") + (pasting ? " (pasting)" : "") +
                   " | markers: " + string.Join(", ",settings.markers.Keys.Take(20).ToArray())); return true;
             }
