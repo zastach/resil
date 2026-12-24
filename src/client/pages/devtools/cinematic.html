@@ -7,7 +7,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui,sans-serif}header{flex-wrap:wrap;padding:20px 28px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px}h1{font-size:21px;margin:0}h2{font-size:15px;margin:0 0 14px}small,.muted{color:var(--muted)}main{max-width:1300px;margin:auto;padding:24px;display:grid;gap:16px}section{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:18px}.row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.spread{justify-content:space-between}button,input,select{font:inherit;color:inherit;background:#191b20;border:1px solid #444a53;border-radius:5px;padding:8px 11px}button{cursor:pointer}button:hover{border-color:var(--accent)}button.primary{background:#e38656;color:#1a1816;border:none;font-weight:700}button:disabled{opacity:.45;cursor:not-allowed}input{min-width:0}label{display:grid;gap:5px;color:var(--muted);font-size:12px}label input,label select{color:var(--text)}.work{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px}.timeline{overflow-x:auto}.ruler,.track{position:relative;min-width:480px;margin-left:75px}.ruler{height:24px;border-bottom:1px solid var(--line)}.tick{position:absolute;font-size:11px;color:var(--muted);transform:translateX(-50%)}.track{height:54px;border-bottom:1px solid var(--line);background:repeating-linear-gradient(90deg,transparent 0%,transparent calc(10% - 1px),#30343b 10%)}.trackname{position:absolute;left:-75px;top:18px;color:var(--muted);font-size:12px}.cue{position:absolute;top:13px;height:28px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:14px;padding:4px 7px;border-radius:4px;color:white;background:#536879;font-size:11px;border:1px solid transparent}.cue.rf{background:#80553f}.cue.effect{background:#586778}.cue.note{background:#526951}.cue.selected{border-color:#fff}.cursor{position:absolute;top:0;bottom:0;width:2px;background:var(--accent);pointer-events:none}canvas{display:block;width:100%;height:76px;background:#191c20;border-radius:4px;cursor:crosshair}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:9px 8px;border-bottom:1px solid var(--line);font-size:13px}th{color:var(--muted);font-weight:500}tr.selected{background:#383a40}tbody tr{cursor:pointer}#inspector{display:grid;gap:10px}.err{color:#f4aa8d;white-space:pre-wrap}.ok{color:#a7c6a0}.time{font-variant-numeric:tabular-nums;font-weight:600}#seek{width:100%;accent-color:var(--accent)}@media(max-width:760px){.work{grid-template-columns:minmax(0,1fr)}main{padding:12px}}
 </style></head>
 <body><header><div><h1>Cinematic Studio</h1><small>Rust Empires / Developer Tools</small></div><div class="row"><button id="publish" class="primary" disabled>Publish scene</button><button id="import">Import config</button><button id="export">Export Rust config</button><input id="configFile" type="file" accept=".json" hidden></div></header>
-<main><div class="row spread"><span id="server">Loading published scenes…</span><button id="draft">Save local draft</button><button id="recover">Restore draft</button></div><section><div class="row spread"><div class="row"><label>Scene<select id="scene"></select></label><button id="newScene">+ New scene</button><label>Scene ID<input id="sceneId"></label><label>Duration (seconds)<input id="duration" type="number" min=".1" max="600" step=".001" style="width:135px"></label></div><label>Audio file (WAV or MP3)<input id="audioFile" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg"></label></div><div class="row" style="margin-top:14px"><button id="attach">Attach soundtrack</button><button id="fireworks" hidden>Add sky fireworks</button><button id="detach">Remove soundtrack</button><span id="track" class="muted"></span></div></section>
+<main><div class="row spread"><span id="server">Loading published scenes…</span><button id="draft">Save local draft</button><button id="recover">Restore draft</button></div><section><div class="row spread"><div class="row"><label>Scene<select id="scene"></select></label><button id="newScene">+ New scene</button><label>Scene ID<input id="sceneId"></label><label>Duration (seconds)<input id="duration" type="number" min=".1" max="600" step=".001" style="width:135px"></label></div><label>Audio file (WAV or MP3)<input id="audioFile" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg"></label></div><div class="row" style="margin-top:14px"><button id="attach">Attach soundtrack</button><button id="fireworks" hidden>Sync outro fireworks</button><button id="detach">Remove soundtrack</button><span id="track" class="muted"></span></div></section>
 <div class="work"><div style="display:grid;gap:16px"><section><div class="row spread"><h2>Timeline</h2><div class="row"><button id="play">Play audio</button><button id="reset">Reset</button><span class="time" id="time">0.000 s</span></div></div><div id="cueNow" style="min-height:30px;color:#f1ae82"></div><canvas id="wave" width="1000" height="100"></canvas><input type="range" min="0" max="5" step=".001" value="0" id="seek" aria-label="Timeline position"><div class="timeline" id="timeline"></div><div class="row" style="margin-top:14px"><button data-add="rf">+ RF pulse</button><button data-add="effect">+ Effect</button><button data-add="note">+ Note</button></div></section>
 <section><h2>Cues</h2><table><thead><tr><th>Time</th><th>Label</th><th>Type</th><th>Target</th></tr></thead><tbody id="cues"></tbody></table></section></div>
 <section><h2>Cue properties</h2><div id="inspector"></div><hr style="border:none;border-top:1px solid var(--line);margin:18px 0"><h2>Location markers</h2><p class="muted">Use /scene mark NAME in Rust, then enter the same name on each effect. Coordinates stay on the server.</p><div id="markers"></div><hr><h2>Quest trigger</h2><label>Quest ID (optional)<input id="quest"></label><label>Completed objective number<input id="step" type="number" min="1" value="1"></label><p class="muted">Requires explicit arming in Rust. Music is a local preview; use a named RF pulse for in-game playback.</p></section></div>
@@ -100,9 +100,20 @@ $('configFile').onchange=async()=>{try{const f=$('configFile').files[0];if(!f)re
 $('export').onclick=()=>{if(validate().length)return;const u=URL.createObjectURL(new Blob([JSON.stringify(config,null,2)],{type:'application/json'}));const a=el('a');a.href=u;a.download='RECinematicStudio.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
 const tracks=new Map(),revisions=new Map(),api='/api/devtools/npcs/cinematics';
 let uploading=false;
-function fireworks(s){
+function fireworks(legacy=false){
  const cues=[];
  const add=(at,color,x,y,z)=>cues.push({at,type:'effect',marker:'roof',label:'Sky burst · '+color,offsetX:x,offsetY:y,offsetZ:z,prefab:'assets/content/effects/fireworks/pfx fireworks boomer '+color+' v2.prefab'});
+ if(!legacy){
+  const times=[94.805,95.080,95.575,95.815,96.045,96.685,97.125];
+  times.forEach((t,i)=>{
+   const color=['blue','red','violet','white','red','white','golden xl'][i];
+   const side=i%2?1:-1;
+   add(t,color,side*14,25+i*2,4);
+   if(i>=2)add(t,color,-side*14,25+i*2,4);
+   if(i===4||i===6)add(t,'golden xl',0,45,-3);
+  });
+  return cues;
+ }
  for(const [i,t] of [64,68,72,76,80,84,87,90,92,94,96,98].entries()){
   const color=['blue','red','violet','white'][i%4];
   add(t,color,-14,24+i%3*4,4);
@@ -114,10 +125,15 @@ function fireworks(s){
 $('fireworks').onclick=()=>{
  const s=scene();
  if(s.id!=='1812-grand'||s.duration!==100.588)return statusLine('Attach the trimmed soundtrack to 1812-grand first.');
- if(s.cues.some(c=>c.label?.startsWith('Sky burst · ')))return statusLine('Sky bursts already added.');
- const cues=s.cues.concat(fireworks(s));
+ const matches=(a,b)=>Object.keys(b).every(k=>k==='at'?Math.abs(a.at-b.at)<.0001:a[k]===b[k]);
+ const old=fireworks(true), next=fireworks();
+ const keep=s.cues.filter(c=>!old.some(o=>matches(c,o)));
+ const extra=next.filter(n=>!keep.some(c=>matches(c,n)));
+ if(!extra.length&&keep.length===s.cues.length)return statusLine('Outro already synced.');
+ if(!confirm('Replace '+(s.cues.length-keep.length)+' unchanged preset bursts and add '+extra.length+' outro bursts locally? Other cues stay intact.'))return;
+ const cues=keep.concat(extra);
  if(cues.length>200)return statusLine('Not enough timeline space for 36 effects.');
- s.cues=cues;selected=-1;render();statusLine('36 sky bursts added locally. Publish to save.');
+ s.cues=cues;selected=-1;render();statusLine('Outro synced locally. Publish to save.');
 };
 function refreshTrack(){
  $('fireworks').hidden=scene().id!=='1812-grand';
