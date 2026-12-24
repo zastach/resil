@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.4")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.5")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -371,6 +371,7 @@ namespace Oxide.Plugins
             skyShells.Remove(shell);
             if(shell!=null && !shell.IsDestroyed) shell.Kill();
         }
+        private const float SkyLaunchHeight = 80.35f;
         private string FireSky(string color,Vector3 pos) {
             if(skyShells.Count>=20)throw new Exception("Scene firework limit reached.");
             var def=ItemManager.FindItemDefinition("firework.boomer."+color);
@@ -397,7 +398,7 @@ namespace Oxide.Plugins
         {
             var cmd = a[0];
             if (cmd == "status") {
-                SendReply(p,"0.3.4 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
+                SendReply(p,"0.3.5 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
                   " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (stageFile == null ? "" : " offset " + (stagePoint.y-stageOrigin.y).ToString("F2") + " m") + (pasting ? " (pasting)" : "") +
                   " | markers: " + string.Join(", ",settings.markers.Keys.Take(20).ToArray())); return true;
             }
@@ -433,7 +434,7 @@ namespace Oxide.Plugins
             if(cmd=="skytest"){
                 Vector3 roof;
                 if(!Point("roof",out roof)){SendReply(p,"No roof marker.");return true;}
-                try{SendReply(p,"Test launched: "+FireSky("red",roof+Vector3.up*0.35f)+"; time to burst?");}
+                try{SendReply(p,"Test launched: "+FireSky("red",roof+Vector3.up*SkyLaunchHeight)+"; time to burst?");}
                 catch(Exception e){SendReply(p,"Sky test failed: "+e.GetBaseException().Message);}
                 return true;
             }
@@ -560,7 +561,7 @@ namespace Oxide.Plugins
                         if (s.cues.Count <= 30 || c.type != "effect") Report("[" + s.id + " +" + c.at.ToString("F3") + "s] " + c.type + " " + c.label);
                         if (!live && !(rehearsal && c.type == "effect")) return;
                         if(sky!=null){
-                            var point=Vec(settings.markers[c.marker])+new Vector3(c.offsetX,0.35f,c.offsetZ);
+                            var point=Vec(settings.markers[c.marker])+new Vector3(c.offsetX,SkyLaunchHeight,c.offsetZ);
                             try{FireSky(sky,point);}catch(Exception e){Report("Firework failed: "+e.GetBaseException().Message);}
                             return;
                         }
