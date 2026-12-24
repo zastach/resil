@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.2")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.3")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -100,6 +100,7 @@ namespace Oxide.Plugins
         private ulong musicListener;
         private void Stop()
         {
+            foreach(var shell in skyShells.ToArray()) ClearShell(shell);
             if (musicTicket != 0) {
                 if (TalkingNpc != null && TalkingNpc.IsLoaded) TalkingNpc.Call("EndSceneMusic",musicListener,musicTicket);
                 musicTicket = 0;
@@ -142,7 +143,7 @@ namespace Oxide.Plugins
                     if (!Finite(c.offsetX) || !Finite(c.offsetY) || !Finite(c.offsetZ) ||
                         Math.Abs(c.offsetX) > 50f || Math.Abs(c.offsetY) > 50f || Math.Abs(c.offsetZ) > 50f)
                         return "Effect offsets must be within 50 meters per axis.";
-                    if (StringPool.Get(c.prefab) == 0) return "Unknown effect: " + c.prefab;
+                    if (SkyColor(c)==null && StringPool.Get(c.prefab) == 0) return "Unknown effect: " + c.prefab;
                 }
                 else if (c.type != "note") return "Unsupported cue: " + c.type;
             }
@@ -341,15 +342,101 @@ namespace Oxide.Plugins
                     " viewing, " + result.offsets.Count + " markers. No structures changed.");
             } catch (Exception err) { SendReply(p,"Set capture failed: " + err.Message); }
         }
+        private class RoofLink {
+            public Marker roof, copyOrigin, roofOffset;
+            public string file;
+        }
+        private const string RoofPath = "RECinematicStudio/Roofs/";
+        private void SaveRoofLink(string file,Vector3 origin,Vector3 roof) {
+            var link=new RoofLink { file=file,roof=AsMarker(roof),copyOrigin=AsMarker(origin),roofOffset=AsMarker(roof-origin) };
+            var fs=Oxide.Core.Interface.Oxide.DataFileSystem;
+            if (!fs.ExistsDatafile(RoofPath+file+"-original")) fs.WriteObject(RoofPath+file+"-original",link);
+            fs.WriteObject(RoofPath+file,link);
+        }
+        private void OnCopyFinished(List<object> rawData,string filename,Oxide.Core.Libraries.Covalence.IPlayer player,Vector3 startPos) {
+            Vector3 roof;
+            if (!ready || filename!="oldbailey" || rawData==null || rawData.Count==0 || !Point("roof",out roof)) return;
+            try {
+                SaveRoofLink(filename,startPos,roof);
+                player?.Reply("Saved roof offset "+(roof-startPos).ToString("F3")+" separately. Marker unchanged.");
+            } catch(Exception e){ PrintError("Roof backup failed: "+e.Message); player?.Reply("Copy completed but roof backup failed."); }
+        }
+        private readonly List<BaseEntity> skyShells=new List<BaseEntity>();
+        private static string SkyColor(Cue c) {
+            if(c.type!="effect" || c.prefab==null) return null;
+            var m=Regex.Match(c.prefab,@"^assets/content/effects/fireworks/pfx fireworks boomer (red|blue|white|violet|golden xl|green|orange) v2\.prefab$");
+            return !m.Success?null:m.Groups[1].Value=="golden xl"?"champagne":m.Groups[1].Value;
+        }
+        private void ClearShell(BaseEntity shell) {
+            skyShells.Remove(shell);
+            if(shell!=null && !shell.IsDestroyed) shell.Kill();
+        }
+        private string FireSky(string color,Vector3 pos) {
+            if(skyShells.Count>=20)throw new Exception("Scene firework limit reached.");
+            var def=ItemManager.FindItemDefinition("firework.boomer."+color);
+            var mod=def==null?null:def.GetComponent<ItemModDeployable>();
+            if(mod==null || mod.entityPrefab==null)throw new Exception("Missing boomer: "+color);
+            var shell=GameManager.server.CreateEntity(mod.entityPrefab.resourcePath,pos,Quaternion.identity);
+            if(shell==null)throw new Exception("Cannot create boomer.");
+            skyShells.Add(shell);
+            try {
+                shell.enableSaving=false;
+                shell.Spawn();
+                var methods=shell.GetType().GetMethods(System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
+                var ignite=methods.Where(m=>(m.Name=="Ignite" || m.Name=="TryIgnite" || m.Name.EndsWith(".Ignite",StringComparison.Ordinal)) &&
+                    !m.ContainsGenericParameters && m.GetParameters().All(x=>x.IsOptional || x.ParameterType==typeof(BasePlayer)))
+                    .OrderBy(m=>m.GetParameters().Length).FirstOrDefault();
+                if(ignite==null)throw new Exception("No supported ignite method: "+string.Join(", ",methods.Where(m=>m.Name.ToLowerInvariant().Contains("ignit")).Select(m=>m.ToString()).Take(5).ToArray()));
+                var result=ignite.Invoke(shell,ignite.GetParameters().Select(x=>x.IsOptional?x.DefaultValue:null).ToArray());
+                if(object.Equals(result,false))throw new Exception("Ignition rejected.");
+                timer.Once(18f,()=>ClearShell(shell));
+                return color+" via "+ignite.Name;
+            } catch {ClearShell(shell);throw;}
+        }
         private bool Extra(BasePlayer p,string[] a)
         {
             var cmd = a[0];
             if (cmd == "status") {
-                SendReply(p,"0.3.1 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
+                SendReply(p,"0.3.3 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
                   " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (stageFile == null ? "" : " offset " + (stagePoint.y-stageOrigin.y).ToString("F2") + " m") + (pasting ? " (pasting)" : "") +
                   " | markers: " + string.Join(", ",settings.markers.Keys.Take(20).ToArray())); return true;
             }
             if (running || pasting) { SendReply(p,"Scene or paste in progress."); return true; }
+            if(cmd=="roofsave" || cmd=="roofrestore"){
+                try {
+                    Vector3 roof;
+                    if(cmd=="roofsave"){
+                        if(!Point("roof",out roof))throw new Exception("No roof marker.");
+                        var anchor=ReadAnchor("oldbailey",roof);
+                        SaveRoofLink("oldbailey",roof+Vec(anchor.origin),roof);
+                        SendReply(p,"Backed up roof "+roof.ToString("F3")+" and its offset from oldbailey. No changes to world.");
+                    } else {
+                        var fs=Oxide.Core.Interface.Oxide.DataFileSystem;
+                        var path=RoofPath+(a.Contains("original")?"oldbailey-original":"oldbailey");
+                        if(!fs.ExistsDatafile(path))throw new Exception("No saved roof.");
+                        var link=fs.ReadObject<RoofLink>(path);
+                        roof=Vec(link.roof);
+                        if(a.Contains("relative")){
+                            Vector3 origin;
+                            if(!Point("copyorigin",out origin))throw new Exception("Missing copyorigin marker for same-orientation paste.");
+                            roof=origin+Vec(link.roofOffset);
+                        }
+                        if(a.Last()!="CONFIRM"){SendReply(p,"Preview roof "+roof.ToString("F3")+"; append CONFIRM to restore marker only.");return true;}
+                        var old=settings.markers.ContainsKey("roof")?settings.markers["roof"]:null;
+                        settings.markers["roof"]=AsMarker(roof);
+                        try{Config.WriteObject(settings,true);}catch{if(old==null)settings.markers.Remove("roof");else settings.markers["roof"]=old;throw;}
+                        SendReply(p,"Restored roof marker only.");
+                    }
+                }catch(Exception e){SendReply(p,e.Message);}
+                return true;
+            }
+            if(cmd=="skytest"){
+                Vector3 roof;
+                if(!Point("roof",out roof)){SendReply(p,"No roof marker.");return true;}
+                try{SendReply(p,"Test launched: "+FireSky("red",roof+Vector3.up*0.35f)+"; time to burst?");}
+                catch(Exception e){SendReply(p,"Sky test failed: "+e.GetBaseException().Message);}
+                return true;
+            }
             if (cmd == "anchor" || cmd == "save") { CaptureSet(p,a); return true; }
             if (cmd == "sync" && a.Length == 2) { FetchScene(p,a[1]); return true; }
             if (cmd == "apply" && a.Length == 2) {
@@ -465,12 +552,18 @@ namespace Oxide.Plugins
             foreach (var cue in s.cues.OrderBy(c => c.at))
             {
                 var c = cue;
-                timer.Once(Math.Max(0.001f, c.at), () => {
+                var sky=SkyColor(c);
+                timer.Once(Math.Max(0.001f, c.at-(sky==null?0f:6.5f)), () => {
                     if (!running || run != generation) return;
                     try
                     {
                         if (s.cues.Count <= 30 || c.type != "effect") Report("[" + s.id + " +" + c.at.ToString("F3") + "s] " + c.type + " " + c.label);
                         if (!live && !(rehearsal && c.type == "effect")) return;
+                        if(sky!=null){
+                            var point=Vec(settings.markers[c.marker])+new Vector3(c.offsetX,0.35f,c.offsetZ);
+                            try{FireSky(sky,point);}catch(Exception e){Report("Firework failed: "+e.GetBaseException().Message);}
+                            return;
+                        }
                         if (c.type == "effect")
                             { var m = settings.markers[c.marker]; Effect.server.Run(c.prefab, new Vector3(m.x + c.offsetX, m.y + c.offsetY, m.z + c.offsetZ), Vector3.up); }
                         if (c.type == "rf")
