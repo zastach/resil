@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.5")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.6")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -371,7 +371,7 @@ namespace Oxide.Plugins
             skyShells.Remove(shell);
             if(shell!=null && !shell.IsDestroyed) shell.Kill();
         }
-        private const float SkyLaunchHeight = 80.35f;
+        private const float SkyLaunchHeight = 45f;
         private string FireSky(string color,Vector3 pos) {
             if(skyShells.Count>=20)throw new Exception("Scene firework limit reached.");
             var def=ItemManager.FindItemDefinition("firework.boomer."+color);
@@ -398,7 +398,7 @@ namespace Oxide.Plugins
         {
             var cmd = a[0];
             if (cmd == "status") {
-                SendReply(p,"0.3.5 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
+                SendReply(p,"0.3.6 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
                   " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (stageFile == null ? "" : " offset " + (stagePoint.y-stageOrigin.y).ToString("F2") + " m") + (pasting ? " (pasting)" : "") +
                   " | markers: " + string.Join(", ",settings.markers.Keys.Take(20).ToArray())); return true;
             }
@@ -550,7 +550,25 @@ namespace Oxide.Plugins
         {
             current = s.id + (live ? " LIVE" : rehearsal ? " REHEARSAL" : " DRY");
             Report("Scene " + s.id + " started (" + (live ? "LIVE" : rehearsal ? "REHEARSAL" : "DRY") + ")");
-            foreach (var cue in s.cues.OrderBy(c => c.at))
+            var timeline = new List<Cue>(s.cues);
+            Vector3 roof;
+            if (s.id=="1812-grand" && Mathf.Abs(s.duration-100.588f)<0.01f &&
+                !timeline.Any(x=>SkyColor(x)!=null) && Point("roof",out roof))
+            {
+                var beats=new float[]{94.805f,95.080f,95.575f,95.815f,96.045f,96.685f,97.125f};
+                var colors=new[]{"blue","red","violet","white","red","white","golden xl"};
+                for(int i=0;i<beats.Length;i++){
+                    int count=(i<2?1:(i==4||i==6?3:2));
+                    for(int j=0;j<count;j++){
+                        string color=j==2?"golden xl":colors[i];
+                        timeline.Add(new Cue { type="effect",marker="roof",at=beats[i],label="Outro "+color,
+                            offsetX=j==2?0f:((i+j)%2==0?-14f:14f),offsetZ=j==2?-3f:4f,
+                            prefab="assets/content/effects/fireworks/pfx fireworks boomer "+color+" v2.prefab" });
+                    }
+                }
+                Report("Using 14 default outro fireworks at roof +45m.");
+            }
+            foreach (var cue in timeline.OrderBy(c => c.at))
             {
                 var c = cue;
                 var sky=SkyColor(c);
