@@ -19,7 +19,7 @@ using VLB;
 
 namespace Oxide.Plugins
 {
-    [Info("TalkingNpc", "Razor/S0N_0F_BISCUIT", "1.5.27")]
+    [Info("TalkingNpc", "Razor/S0N_0F_BISCUIT", "1.5.28")]
     [Description("Adds talking npc to your server")]
     public class TalkingNpc : RustPlugin
     {
@@ -532,7 +532,7 @@ namespace Oxide.Plugins
         private int PrepareSceneMusic(BasePlayer listener, List<string> encoded)
         {
             if (voiceUnloading || listener == null || !listener.IsConnected || encoded == null ||
-                encoded.Count < 1 || encoded.Count > 601 || talkingSources.ContainsKey(listener.userID)) return 0;
+                encoded.Count < 1 || encoded.Count > 1201 || talkingSources.ContainsKey(listener.userID)) return 0;
             var packets = new List<byte[]>(encoded.Count);
             foreach (var frame in encoded)
             {

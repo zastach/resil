@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.1")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.2")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -189,7 +189,7 @@ namespace Oxide.Plugins
             Action<int,string> complete = (code,body) => {
                 fetching = false;
                 if (admin == null || !admin.IsConnected) return;
-                if (code != 200 || string.IsNullOrEmpty(body) || body.Length > 900000) {
+                if (code != 200 || string.IsNullOrEmpty(body) || body.Length > 1500000) {
                     SendReply(admin,"Sync failed: HTTP " + code + ". Existing scenes unchanged."); return;
                 }
                 try {
@@ -199,7 +199,7 @@ namespace Oxide.Plugins
                     var track = doc["soundtrack"] as Newtonsoft.Json.Linq.JObject;
                     if (track != null) {
                         s.music = track["packets"].ToObject<List<string>>();
-                        if (s.music == null || s.music.Count < 1 || s.music.Count > 601) throw new Exception("Invalid music.");
+                        if (s.music == null || s.music.Count < 1 || s.music.Count > 1201) throw new Exception("Invalid music.");
                     }
                     revision = (int)doc["revision"];
                     pending = s;
