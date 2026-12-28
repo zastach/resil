@@ -37,7 +37,7 @@ jobs:
                       print("Set info:",name,len(ents),list(tpl.keys()),list(tpl.get("default",{}).keys()),type(tpl.get("default",{}).get("rotationdiff")).__name__)
                   except Exception as exc: print("Set info:",name,type(exc).__name__)
               for i,l in enumerate(cp):
-                  if "RotationCorrection" in l or "OnPasteFinished" in l or "rotationdiff" in l.lower() and ("default" in l.lower() or "rotat" in l and '"' in l) or "TryPaste(startPos, filename, player" in l:
+                  if "rotcor" in l.lower() and ("Euler" in l or "Rotate" in l or "Normalize" in l) or "OnPasteFinished" in l or "rotationdiff" in l.lower() and ("default" in l.lower() or "rotat" in l and '"' in l) or "TryPaste(startPos, filename, player" in l:
                       print("Set API:",i+1,l.strip()[:180])
               try:
                   sftp.stat(oxide + "/config/RECinematicStudio.json")
@@ -67,7 +67,7 @@ jobs:
                       matches = [line for line in lines if ("copypaste" in line.lower() and re.search(r"error|compile|load|failed|exception|conflict|registered",line,re.I)) or "[RECinematicStudio]" in line or (re.search(r"RECinematicStudio|Scene runtime ready|TalkingNpc(?:\.cs| v|:| was)|compiling TalkingNpc", line, re.I) and re.search(r"compile|error|exception|load|failed|warning|conflict|runtime ready", line, re.I)) or re.search(r"\bScene lamp-test (?:started \(DRY\)|finished\.)|\[lamp-test \+[^\]]+\] rf Test lamp", line)]
                       if matches:
                           print("Relevant log:", f.filename)
-                          for line in matches[-55:]:
+                          for line in matches[-35:]:
                               print(line[:1000])
               print("Diagnostics complete.")
           mod.deploy = inspect
