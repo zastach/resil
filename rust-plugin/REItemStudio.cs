@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -9,7 +10,7 @@ using Oxide.Core;
 
 namespace Oxide.Plugins
 {
-[Info("REItemStudio", "Rust Empires", "0.1.2")]
+[Info("REItemStudio", "Rust Empires", "0.2.0")]
 [Description("Links an authenticated Rust player to their Resil Item Studio account.")]
 public class REItemStudio : RustPlugin
 {
@@ -17,6 +18,7 @@ public class REItemStudio : RustPlugin
     {
         public float CopyCooldownSeconds = 3f;
         public bool RequireUsePermission = false;
+        public bool EnableEnlargedDeployables = false;
         public string ServerId = "";
         public string SiteOrigin = "";
         public string RuntimeToken = "";
@@ -66,6 +68,12 @@ public class REItemStudio : RustPlugin
             provenance = new PhoneProvenance { Wipe = wipe };
             SaveOrigins();
         }
+        enlargedSpeakers =
+            Interface.Oxide.DataFileSystem.ReadObject<EnlargedSpeakerState>(Name + "/EnlargedSpeakers") ??
+            new EnlargedSpeakerState();
+        if (enlargedSpeakers.Wipe != wipe)
+            enlargedSpeakers = new EnlargedSpeakerState { Wipe = wipe };
+
         phoneRegistryReady = true;
         if (provenance.RetiredMobileNumbers.Count == 0)
             return;
@@ -838,9 +846,180 @@ public class REItemStudio : RustPlugin
             });
     }
 
+    private const string SpeakerShortName = "connected.speaker";
+    private const float MinSpeakerScale = 1.01f;
+    private const float MaxSpeakerScale = 6f;
+
+    private class EnlargedSpeakerState
+    {
+        public string Wipe = "";
+        public Dictionary<string, float> Items = new Dictionary<string, float>();
+        public Dictionary<string, float> Placed = new Dictionary<string, float>();
+    }
+
+    private EnlargedSpeakerState enlargedSpeakers;
+    private readonly Dictionary<ConnectedSpeaker, float> speakerPlacements =
+        new Dictionary<ConnectedSpeaker, float>();
+
+    private void SaveEnlargedSpeakers() =>
+        Interface.Oxide.DataFileSystem.WriteObject(Name + "/EnlargedSpeakers", enlargedSpeakers);
+
+    private static bool IsSpeakerItem(Item item) => item?.info?.shortname == SpeakerShortName;
+
+    private bool TryGetSpeakerScale(Item item, out float scale)
+    {
+        scale = 0f;
+        return enlargedSpeakers != null && IsSpeakerItem(item) &&
+               enlargedSpeakers.Items.TryGetValue(item.uid.ToString(), out scale);
+    }
+
+    private void SetSpeakerScale(Item item, float scale)
+    {
+        enlargedSpeakers.Items[item.uid.ToString()] = scale;
+        var label = scale.ToString("0.##", CultureInfo.InvariantCulture);
+        item.name = "Connected Speaker (" + label + "×)";
+        item.MarkDirty();
+        SaveEnlargedSpeakers();
+    }
+
+    private void EnlargeSpeaker(BasePlayer player, string value)
+    {
+        if (settings?.EnableEnlargedDeployables != true || enlargedSpeakers == null)
+        {
+            SendReply(player, "Enlarged deployables are disabled on this server.");
+            return;
+        }
+
+        if (!Regex.IsMatch(value, @"\A[0-9]{1,4}(?:\.[0-9]{1,2})?\z") ||
+            !float.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out float requested) ||
+            requested < MinSpeakerScale || requested > MaxSpeakerScale)
+        {
+            SendReply(player, "Enter a speaker size from 1.01 to 6, with up to two decimal places.");
+            return;
+        }
+
+        var item = player.GetActiveItem();
+        if (!IsSpeakerItem(item) || item.amount != 1)
+        {
+            SendReply(player, "Equip a single Connected Speaker. Split the stack first if needed.");
+            return;
+        }
+
+        Request(player, "runtime/enlarged-speaker", new { steamId = player.UserIDString, scale = value },
+                (status, response) =>
+                {
+                    if (status != 200)
+                    {
+                        SendReply(player, status == 404
+                            ? "Link your Rust player in Item Studio first."
+                            : "Item Studio could not verify the speaker size. Try again.");
+                        return;
+                    }
+
+                    if (player.GetActiveItem() != item || item.amount != 1)
+                    {
+                        SendReply(player, "Keep the same single Connected Speaker equipped and try again.");
+                        return;
+                    }
+
+                    var scale = JObject.Parse(response).Value<float>("scale");
+                    if (!(scale >= MinSpeakerScale && scale <= MaxSpeakerScale) || scale != requested)
+                        return;
+
+                    SetSpeakerScale(item, scale);
+                    SendReply(player, "Speaker size saved. Place it normally with room for the larger speaker.");
+                });
+    }
+
+    private object CanStackItem(Item item, Item other) =>
+        TryGetSpeakerScale(item, out _) || TryGetSpeakerScale(other, out _) ? (object)false : null;
+
+    private void OnItemRemove(Item item)
+    {
+        if (TryGetSpeakerScale(item, out _))
+        {
+            enlargedSpeakers.Items.Remove(item.uid.ToString());
+            SaveEnlargedSpeakers();
+        }
+    }
+
+    private object OnConstructionPlace(BaseEntity entity, Construction construction, Construction.Target target,
+                                       BasePlayer player)
+    {
+        var speaker = entity as ConnectedSpeaker;
+        if (speaker == null || player == null || !TryGetSpeakerScale(player.GetActiveItem(), out float scale))
+            return null;
+
+        if (settings?.EnableEnlargedDeployables != true)
+        {
+            SendReply(player, "Enlarged deployables are disabled on this server.");
+            return false;
+        }
+
+        var transform = speaker.transform;
+        var bounds = speaker.bounds;
+        var center = transform.TransformPoint(bounds.center * scale);
+        var extents = Vector3.Scale(bounds.extents * scale, transform.lossyScale);
+        // Leave a little clearance at the edge so a flush mounting surface can touch the speaker.
+        var clearance = Vector3.Max(extents - Vector3.one * 0.02f, Vector3.one * 0.01f);
+        var mask = LayerMask.GetMask("Terrain", "World", "Construction", "Deployed", "Default");
+        foreach (var obstacle in Physics.OverlapBox(center, clearance, transform.rotation, mask,
+                                                   QueryTriggerInteraction.Ignore))
+        {
+            if (!obstacle.transform.IsChildOf(transform))
+            {
+                SendReply(player, "The enlarged speaker needs more room at that spot.");
+                return false;
+            }
+        }
+
+        speakerPlacements[speaker] = scale;
+        NextTick(() => speakerPlacements.Remove(speaker));
+        return null;
+    }
+
+    private void OnEntityBuilt(Planner planner, GameObject gameObject)
+    {
+        var speaker = gameObject?.GetComponent<ConnectedSpeaker>();
+        if (speaker == null || speaker.net == null || !speakerPlacements.TryGetValue(speaker, out float scale))
+            return;
+
+        speakerPlacements.Remove(speaker);
+        speaker.transform.localScale *= scale;
+        speaker.networkEntityScale = true;
+        speaker.SendNetworkUpdateImmediate();
+        enlargedSpeakers.Placed[speaker.net.ID.ToString()] = scale;
+        SaveEnlargedSpeakers();
+    }
+
+    private void OnEntityPickedUp(BaseCombatEntity entity, Item item, BasePlayer player)
+    {
+        if (enlargedSpeakers == null || !(entity is ConnectedSpeaker) || entity.net == null ||
+            !IsSpeakerItem(item) || !enlargedSpeakers.Placed.TryGetValue(entity.net.ID.ToString(), out float scale))
+            return;
+
+        SetSpeakerScale(item, scale);
+    }
+
+    private void OnEntityKill(ConnectedSpeaker speaker)
+    {
+        if (enlargedSpeakers == null || speaker.net == null)
+            return;
+
+        var id = speaker.net.ID.ToString();
+        if (enlargedSpeakers.Placed.Remove(id))
+            SaveEnlargedSpeakers();
+    }
+
     [ChatCommand("reitem")]
     private void Media(BasePlayer player, string command, string[] args)
     {
+        if (args.Length == 2 && args[0] == "speaker")
+        {
+            EnlargeSpeaker(player, args[1]);
+            return;
+        }
+
         Guid id;
         if (args.Length != 2 || args[0] != "copy" || !Guid.TryParse(args[1], out id))
         {
