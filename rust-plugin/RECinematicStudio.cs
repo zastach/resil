@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.12")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.13")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -567,7 +567,7 @@ namespace Oxide.Plugins
                             prefab="assets/content/effects/fireworks/pfx fireworks boomer "+color+" v2.prefab" });
                     }
                 }
-                Report("Using 14 default outro fireworks at +15m above terrain.");
+                Report("Using 14 default outro fireworks at +10m above terrain.");
             }
             foreach (var cue in timeline.OrderBy(c => c.at))
             {
@@ -583,7 +583,7 @@ namespace Oxide.Plugins
                         if(sky!=null){
                             var point=Vec(settings.markers[c.marker])+new Vector3(c.offsetX,SkyLaunchHeight,c.offsetZ);
                             try{
-                                if (isGrand) point.y = TerrainMeta.HeightMap.GetHeight(point) + 15f;
+                                if (isGrand) point.y = TerrainMeta.HeightMap.GetHeight(point) + 10f;
                                 FireSky(sky,point);
                             }catch(Exception e){Report("Firework failed: "+e.GetBaseException().Message);}
                             return;
