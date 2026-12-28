@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.14")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.15")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -70,25 +70,45 @@ namespace Oxide.Plugins
         }
         private void BindBaileyPaste(List<BaseEntity> entities)
         {
-            var matches = entities.Where(Broadcaster).Distinct().ToList();
-            var selected = matches.Where(AtSavedRF).ToList();
-            baileyRF = selected.Count == 1 ? selected[0] :
-                (settings.oldBaileyRF == null && matches.Count == 1 ? matches[0] : null);
-            if (baileyRF != null) SaveBaileyRF(baileyRF);
-            else {
-                Report("Old Bailey RF: found " + matches.Count + " broadcasters. Aim at the dedicated one and use /scene bindrf 1812-grand.");
-            }
+            var matches = entities.Where(Broadcaster).Distinct()
+                .OrderBy(e => e.transform.position.y).ThenBy(e => e.transform.position.x)
+                .ThenBy(e => e.transform.position.z).ToList();
+            var pick = matches.FirstOrDefault(AtSavedRF) ?? matches.FirstOrDefault();
+            if (pick != null) SaveBaileyRF(pick);
+            else Report("No broadcaster in oldbailey paste.");
+        }
+        private static Vector3 RFPosition(Newtonsoft.Json.Linq.JToken p)
+        {
+            return new Vector3(TemplateNumber(p["x"]),TemplateNumber(p["y"]),TemplateNumber(p["z"]));
         }
         private void RestoreBaileyRF()
         {
-            if (!ready || settings.oldBaileyRF == null || AtSavedRF(baileyRF)) return;
+            if (!ready || AtSavedRF(baileyRF)) return;
             baileyRF = null;
-            foreach (var networkable in BaseNetworkable.serverEntities) {
-                var e = networkable as BaseEntity;
-                if (!AtSavedRF(e)) continue;
-                if (baileyRF != null) { baileyRF = null; return; }
-                baileyRF = e;
-            }
+            try {
+                var sources = new List<BaseEntity>();
+                foreach (var obj in BaseNetworkable.serverEntities) {
+                    var e = obj as BaseEntity;
+                    if (Broadcaster(e)) sources.Add(e);
+                }
+                baileyRF = sources.FirstOrDefault(AtSavedRF);
+                if (baileyRF != null || sources.Count == 0) return;
+                var fs = Oxide.Core.Interface.Oxide.DataFileSystem;
+                const string path = "copypaste/oldbailey";
+                if (!fs.ExistsDatafile(path)) return;
+                var doc = fs.ReadObject<Newtonsoft.Json.Linq.JObject>(path);
+                var origin = RFPosition(doc["default"]["position"]);
+                float yaw = TemplateNumber(doc["default"]["rotationdiff"]) * Mathf.Rad2Deg;
+                var points = new List<Vector3>();
+                foreach (var entry in doc["entities"]) {
+                    if (!((string)entry["prefabname"] ?? "").EndsWith("/rfbroadcaster.prefab",StringComparison.OrdinalIgnoreCase)) continue;
+                    var offset = RFPosition(entry["pos"]);
+                    points.Add(origin + Quaternion.Euler(0f,yaw,0f) * offset);
+                    points.Add(origin + Quaternion.Euler(0f,-yaw,0f) * offset);
+                }
+                var matches = sources.Where(e => points.Any(p => Vector3.Distance(p,e.transform.position) < 0.25f)).ToList();
+                if (matches.Count > 0) BindBaileyPaste(matches);
+            } catch(Exception ex) { PrintWarning("Old Bailey RF lookup: " + ex.Message); }
         }
         private void OnServerInitialized() { RestoreBaileyRF(); }
         private BaseEntity SourceFor(Scene s) { return s.id == Grand ? baileyRF : transmitter; }
