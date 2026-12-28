@@ -8,12 +8,13 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.13")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.14")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
         private class Settings
         {
+            public Marker oldBaileyRF;
             public Dictionary<string, Marker> markers = new Dictionary<string, Marker>();
             [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
             public List<Scene> scenes = new List<Scene>();
@@ -46,6 +47,52 @@ namespace Oxide.Plugins
         private Settings settings;
         private BaseEntity transmitter;
         private IRFObject radio;
+        private BaseEntity baileyRF;
+        private const string Grand = "1812-grand";
+        private static bool Broadcaster(BaseEntity e)
+        {
+            return e != null && !e.IsDestroyed && e is IRFObject &&
+                e.ShortPrefabName.IndexOf("broadcaster", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+        private bool AtSavedRF(BaseEntity e)
+        {
+            return settings.oldBaileyRF != null && Broadcaster(e) &&
+                Vector3.Distance(e.transform.position, Vec(settings.oldBaileyRF)) < 0.25f;
+        }
+        private bool SaveBaileyRF(BaseEntity e)
+        {
+            baileyRF = e;
+            settings.oldBaileyRF = AsMarker(e.transform.position);
+            try { Config.WriteObject(settings,true); }
+            catch(Exception ex) { PrintError("Could not persist Old Bailey RF: " + ex.Message); return false; }
+            Puts("Old Bailey RF bound for 1812-grand.");
+            return true;
+        }
+        private void BindBaileyPaste(List<BaseEntity> entities)
+        {
+            var matches = entities.Where(Broadcaster).Distinct().ToList();
+            var selected = matches.Where(AtSavedRF).ToList();
+            baileyRF = selected.Count == 1 ? selected[0] :
+                (settings.oldBaileyRF == null && matches.Count == 1 ? matches[0] : null);
+            if (baileyRF != null) SaveBaileyRF(baileyRF);
+            else {
+                Report("Old Bailey RF: found " + matches.Count + " broadcasters. Aim at the dedicated one and use /scene bindrf 1812-grand.");
+            }
+        }
+        private void RestoreBaileyRF()
+        {
+            if (!ready || settings.oldBaileyRF == null || AtSavedRF(baileyRF)) return;
+            baileyRF = null;
+            foreach (var networkable in BaseNetworkable.serverEntities) {
+                var e = networkable as BaseEntity;
+                if (!AtSavedRF(e)) continue;
+                if (baileyRF != null) { baileyRF = null; return; }
+                baileyRF = e;
+            }
+        }
+        private void OnServerInitialized() { RestoreBaileyRF(); }
+        private BaseEntity SourceFor(Scene s) { return s.id == Grand ? baileyRF : transmitter; }
+        private BaseEntity liveSource;
         private readonly HashSet<int> active = new HashSet<int>();
         private int generation;
         private bool running;
@@ -122,6 +169,7 @@ namespace Oxide.Plugins
             if (live && stageScene == s.id && tracked.Count == 0) return "Stage not ready. Reset or detach it.";
             if (!Finite(s.duration) || s.duration <= 0 || s.duration > 600 || s.cues == null || s.cues.Count > 200)
                 return "Duration must be 0–600 seconds; maximum 200 cues.";
+            if (live && s.id == Grand) RestoreBaileyRF();
             foreach (var c in s.cues)
             {
                 if (c == null || !Finite(c.at) || c.at < 0 || c.at >= s.duration) return "Cue outside timeline.";
@@ -129,8 +177,8 @@ namespace Oxide.Plugins
                 {
                     if (c.frequency < 1 || c.frequency > 999999 || !Finite(c.seconds) || c.seconds < 0.2f || c.at + c.seconds >= s.duration)
                         return "Invalid RF pulse or pulse extends to scene end.";
-                    if (live && (transmitter == null || transmitter.IsDestroyed || radio == null))
-                        return "Bind a dedicated unpowered RF broadcaster before live mode.";
+                    if (live && !Broadcaster(SourceFor(s)))
+                        return s.id == Grand ? "Restore oldbailey or aim at its broadcaster and use /scene bindrf 1812-grand." : "Bind a dedicated unpowered RF broadcaster before live mode.";
                     if (s.cues.Any(o => o != null && o != c && o.type == "rf" && o.frequency == c.frequency && o.at <= c.at + c.seconds && c.at <= o.at + o.seconds))
                         return "Overlapping pulses on the same frequency.";
                 }
@@ -263,6 +311,7 @@ namespace Oxide.Plugins
         }
         private void OnPasteFinished(List<BaseEntity> entities, string filename, Oxide.Core.Libraries.Covalence.IPlayer player, Vector3 startPos)
         {
+            if (ready && filename == "oldbailey" && entities != null) BindBaileyPaste(entities);
             if (!pasting || filename != stageFile || Vector3.Distance(startPos,stagePoint) > 1f || entities == null) return;
             pasting = false;
             tracked.AddRange(entities.Where(e => e != null && !(e is BasePlayer) && !e.IsDestroyed));
@@ -398,7 +447,8 @@ namespace Oxide.Plugins
         {
             var cmd = a[0];
             if (cmd == "status") {
-                SendReply(p,"0.3.6 · " + current + " | RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
+                RestoreBaileyRF();
+                SendReply(p,Version.ToString() + " · " + current + " | 1812-grand RF " + (Broadcaster(baileyRF) ? "bound" : "unbound") + " | manual RF " + (transmitter != null && !transmitter.IsDestroyed ? "bound":"unbound") +
                   " | armed: " + (armed?.id ?? "none") + " | stage: " + (stageScene ?? "none") + (stageFile == null ? "" : " offset " + (stagePoint.y-stageOrigin.y).ToString("F2") + " m") + (pasting ? " (pasting)" : "") +
                   " | markers: " + string.Join(", ",settings.markers.Keys.Take(20).ToArray())); return true;
             }
@@ -515,6 +565,8 @@ namespace Oxide.Plugins
 
         private void Start(Scene s, bool live, bool rehearsal = false, BasePlayer participant = null)
         {
+            liveSource = live ? SourceFor(s) : null;
+            radio = liveSource as IRFObject;
             var run = ++generation;
             running = true; armed = null;
             current = s.id + (live ? " LIVE" : rehearsal ? " REHEARSAL" : " DRY");
@@ -592,7 +644,7 @@ namespace Oxide.Plugins
                             { var m = settings.markers[c.marker]; Effect.server.Run(c.prefab, new Vector3(m.x + c.offsetX, m.y + c.offsetY, m.z + c.offsetZ), Vector3.up); }
                         if (c.type == "rf")
                         {
-                            if (transmitter == null || transmitter.IsDestroyed || radio == null) throw new Exception("RF source lost.");
+                            if (liveSource == null || liveSource.IsDestroyed || radio == null) throw new Exception("RF source lost.");
                             active.Add(c.frequency);
                             RFManager.AddBroadcaster(c.frequency, radio);
                             timer.Once(c.seconds, () => {
@@ -631,7 +683,7 @@ namespace Oxide.Plugins
                 return;
             }
             if (args.Length == 0) {
-                SendReply(player, "/scene anchor <file> | save set\n/scene list | status | mark <name> | bindrf | fx <prefab> [marker]\n/scene sync <id> | apply <id> | dry <id> | rehearse <id> | live <id> CONFIRM | stop\n/scene arm <id> [npcMarker] CONFIRM | stage <id> <file> <marker> [height] CONFIRM | reset [height] CONFIRM | detach CONFIRM");
+                SendReply(player, "/scene anchor <file> | save set\n/scene list | status | mark <name> | bindrf [1812-grand] | fx <prefab> [marker]\n/scene sync <id> | apply <id> | dry <id> | rehearse <id> | live <id> CONFIRM | stop\n/scene arm <id> [npcMarker] CONFIRM | stage <id> <file> <marker> [height] CONFIRM | reset [height] CONFIRM | detach CONFIRM");
                 return;
             }
             if (args[0] == "stop") { Stop(); SendReply(player, pasting ? "Disarmed. CopyPaste is already running." : "Stopped and disarmed."); return; }
@@ -657,8 +709,12 @@ namespace Oxide.Plugins
                 if (entity == null || candidate == null || entity.ShortPrefabName.IndexOf("broadcaster", StringComparison.OrdinalIgnoreCase) < 0) {
                     SendReply(player, "Not a compatible RF broadcaster."); return;
                 }
+                if (args.Length > 1) {
+                    if (args.Length != 2 || args[1] != Grand) { SendReply(player,"/scene bindrf [1812-grand]"); return; }
+                    if (!SaveBaileyRF(entity)) { SendReply(player,"RF bound for this session only. Check config write error."); return; }
+                    SendReply(player,"Saved 1812-grand RF broadcaster. Keep it unpowered."); return;
+                }
                 transmitter = entity;
-                radio = candidate;
                 SendReply(player, "RF source bound for this plugin session. Keep it unpowered.");
                 return;
             }
