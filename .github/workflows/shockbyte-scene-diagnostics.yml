@@ -32,6 +32,7 @@ jobs:
                   try:
                       tpl=json.loads(mod.get_bytes(sftp,oxide+"/data/copypaste/"+name+".json").decode("utf-8-sig"))
                       ents=tpl.get("entities",[])
+                      print("RF broadcaster count:",name,sum("broadcaster" in str(e.get("prefabname","")).lower() for e in ents))
                       print("Set info:",name,len(ents),list(tpl.keys()),list(tpl.get("default",{}).keys()),type(tpl.get("default",{}).get("rotationdiff")).__name__)
                   except Exception as exc: print("Set info:",name,type(exc).__name__)
               for i,l in enumerate(cp):
