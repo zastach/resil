@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.9")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.10")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -552,7 +552,6 @@ namespace Oxide.Plugins
             Report("Scene " + s.id + " started (" + (live ? "LIVE" : rehearsal ? "REHEARSAL" : "DRY") + ")");
             var timeline = new List<Cue>(s.cues);
             bool isGrand = s.id == "1812-grand";
-            float launchHeight = isGrand ? 25f : SkyLaunchHeight;
             Vector3 roof;
             if (s.id=="1812-grand" && Mathf.Abs(s.duration-100.588f)<0.01f &&
                 !timeline.Any(x=>SkyColor(x)!=null) && Point("roof",out roof))
@@ -568,7 +567,7 @@ namespace Oxide.Plugins
                             prefab="assets/content/effects/fireworks/pfx fireworks boomer "+color+" v2.prefab" });
                     }
                 }
-                Report("Using 14 default outro fireworks at roof +25m.");
+                Report("Using 14 default outro fireworks at ground level.");
             }
             foreach (var cue in timeline.OrderBy(c => c.at))
             {
@@ -582,8 +581,11 @@ namespace Oxide.Plugins
                         if (s.cues.Count <= 30 || c.type != "effect") Report("[" + s.id + " +" + beat.ToString("F3") + "s] " + c.type + " " + c.label);
                         if (!live && !(rehearsal && c.type == "effect")) return;
                         if(sky!=null){
-                            var point=Vec(settings.markers[c.marker])+new Vector3(c.offsetX,launchHeight,c.offsetZ);
-                            try{FireSky(sky,point);}catch(Exception e){Report("Firework failed: "+e.GetBaseException().Message);}
+                            var point=Vec(settings.markers[c.marker])+new Vector3(c.offsetX,SkyLaunchHeight,c.offsetZ);
+                            try{
+                                if (isGrand) point.y = TerrainMeta.HeightMap.GetHeight(point) + 0.1f;
+                                FireSky(sky,point);
+                            }catch(Exception e){Report("Firework failed: "+e.GetBaseException().Message);}
                             return;
                         }
                         if (c.type == "effect")
