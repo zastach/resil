@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.6")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.7")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -572,11 +572,12 @@ namespace Oxide.Plugins
             {
                 var c = cue;
                 var sky=SkyColor(c);
-                timer.Once(Math.Max(0.001f, c.at-(sky==null?0f:6.5f)), () => {
+                var beat = sky != null && s.id == "1812-grand" ? c.at - 5f : c.at;
+                timer.Once(Math.Max(0.001f, beat-(sky==null?0f:6.5f)), () => {
                     if (!running || run != generation) return;
                     try
                     {
-                        if (s.cues.Count <= 30 || c.type != "effect") Report("[" + s.id + " +" + c.at.ToString("F3") + "s] " + c.type + " " + c.label);
+                        if (s.cues.Count <= 30 || c.type != "effect") Report("[" + s.id + " +" + beat.ToString("F3") + "s] " + c.type + " " + c.label);
                         if (!live && !(rehearsal && c.type == "effect")) return;
                         if(sky!=null){
                             var point=Vec(settings.markers[c.marker])+new Vector3(c.offsetX,SkyLaunchHeight,c.offsetZ);
