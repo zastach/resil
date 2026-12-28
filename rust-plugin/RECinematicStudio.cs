@@ -8,7 +8,7 @@ using Newtonsoft.Json;
 
 namespace Oxide.Plugins
 {
-    [Info("RECinematicStudio", "Rust Empires", "0.3.7")]
+    [Info("RECinematicStudio", "Rust Empires", "0.3.8")]
     [Description("Experimental scene timeline runner for the Rust creative server.")]
     public class RECinematicStudio : RustPlugin
     {
@@ -551,6 +551,8 @@ namespace Oxide.Plugins
             current = s.id + (live ? " LIVE" : rehearsal ? " REHEARSAL" : " DRY");
             Report("Scene " + s.id + " started (" + (live ? "LIVE" : rehearsal ? "REHEARSAL" : "DRY") + ")");
             var timeline = new List<Cue>(s.cues);
+            bool isGrand = s.id == "1812-grand";
+            float launchHeight = isGrand ? 35f : SkyLaunchHeight;
             Vector3 roof;
             if (s.id=="1812-grand" && Mathf.Abs(s.duration-100.588f)<0.01f &&
                 !timeline.Any(x=>SkyColor(x)!=null) && Point("roof",out roof))
@@ -566,13 +568,13 @@ namespace Oxide.Plugins
                             prefab="assets/content/effects/fireworks/pfx fireworks boomer "+color+" v2.prefab" });
                     }
                 }
-                Report("Using 14 default outro fireworks at roof +45m.");
+                Report("Using 14 default outro fireworks at roof +35m.");
             }
             foreach (var cue in timeline.OrderBy(c => c.at))
             {
                 var c = cue;
                 var sky=SkyColor(c);
-                var beat = sky != null && s.id == "1812-grand" ? c.at - 5f : c.at;
+                var beat = sky != null && isGrand ? c.at - 10.5f : c.at;
                 timer.Once(Math.Max(0.001f, beat-(sky==null?0f:6.5f)), () => {
                     if (!running || run != generation) return;
                     try
@@ -580,7 +582,7 @@ namespace Oxide.Plugins
                         if (s.cues.Count <= 30 || c.type != "effect") Report("[" + s.id + " +" + beat.ToString("F3") + "s] " + c.type + " " + c.label);
                         if (!live && !(rehearsal && c.type == "effect")) return;
                         if(sky!=null){
-                            var point=Vec(settings.markers[c.marker])+new Vector3(c.offsetX,SkyLaunchHeight,c.offsetZ);
+                            var point=Vec(settings.markers[c.marker])+new Vector3(c.offsetX,launchHeight,c.offsetZ);
                             try{FireSky(sky,point);}catch(Exception e){Report("Firework failed: "+e.GetBaseException().Message);}
                             return;
                         }
