@@ -32,16 +32,17 @@ jobs:
                   try:
                       tpl=json.loads(mod.get_bytes(sftp,oxide+"/data/copypaste/"+name+".json").decode("utf-8-sig"))
                       ents=tpl.get("entities",[])
-                      print("RF broadcaster count:",name,sum("broadcaster" in str(e.get("prefabname","")).lower() for e in ents))
+                      print("RF broadcasters:",name,[str(e.get("prefabname"))[:150] for e in ents if "broadcaster" in str(e.get("prefabname","")).lower()][:10])
                       print("Set info:",name,len(ents),list(tpl.keys()),list(tpl.get("default",{}).keys()),type(tpl.get("default",{}).get("rotationdiff")).__name__)
                   except Exception as exc: print("Set info:",name,type(exc).__name__)
               for i,l in enumerate(cp):
-                  if "rotationdiff" in l.lower() and ("default" in l.lower() or "rotat" in l and '"' in l) or "TryPaste(startPos, filename, player" in l:
+                  if "OnPasteFinished" in l or "rotationdiff" in l.lower() and ("default" in l.lower() or "rotat" in l and '"' in l) or "TryPaste(startPos, filename, player" in l:
                       print("Set API:",i+1,l.strip()[:180])
               try:
                   sftp.stat(oxide + "/config/RECinematicStudio.json")
                   import json
                   cfg = json.loads(mod.get_bytes(sftp, oxide + "/config/RECinematicStudio.json").decode("utf-8-sig"))
+                  print("1812 RF selection saved:",bool(cfg.get("oldBaileyRF")))
                   for scene in cfg.get("scenes",[])[:30]:
                       cues=scene.get("cues",[])
                       print("Scene summary:", repr(scene.get("id")), "duration", scene.get("duration"), "cues", len(cues), "effects", sum(c.get("type")=="effect" for c in cues))
